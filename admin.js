@@ -86,22 +86,20 @@ document.querySelectorAll("[data-painel]").forEach(botao => {
 // DADOS
 // =====================================
 
-function obterProdutos() {
-    try {
-        return JSON.parse(localStorage.getItem("produtos")) || [];
-    } catch {
-        return [];
-    }
-}
 
-function salvarProdutos(produtos) {
-    localStorage.setItem("produtos", JSON.stringify(produtos));
-}
-
-function obterHistorico() {
+async function obterProdutos() {
     try {
-        return JSON.parse(localStorage.getItem("explicita-movimentacoes")) || [];
-    } catch {
+        const resposta = await fetch("http://localhost:3000/api/produtos");
+
+        if (!resposta.ok) {
+            throw new Error("Não foi possível carregar os produtos.");
+        }
+
+        return await resposta.json();
+
+    } catch (erro) {
+        console.error("Erro ao buscar produtos:", erro);
+        alert("Não foi possível carregar os produtos do banco de dados.");
         return [];
     }
 }
@@ -112,11 +110,14 @@ function obterHistorico() {
 
 
 
-function carregarEstoque() {
+
+async function carregarEstoque() {
     const lista = document.getElementById("lista-estoque");
     if (!lista) return;
 
-    const produtos = obterProdutos();
+    lista.innerHTML = "<p>Carregando produtos...</p>";
+
+    const produtos = await obterProdutos();
 
     if (produtos.length === 0) {
         lista.innerHTML = "<p>Nenhum produto cadastrado.</p>";
@@ -128,10 +129,8 @@ function carregarEstoque() {
         const estoqueBaixo = estoque <= 5;
 
         return `
-<div class="card-produto-estoque">
-
+            <div class="card-produto-estoque">
                 <strong>${produto.nome}</strong>
-
                 <p>${produto.categoria || ""}</p>
 
                 <p>
@@ -148,7 +147,6 @@ function carregarEstoque() {
                         ? '<span style="color:#d9534f; font-weight:bold;"> ⚠ Estoque baixo</span>'
                         : ''}
                 </p>
-
             </div>
         `;
     }).join("");
@@ -162,11 +160,14 @@ function carregarEstoque() {
 // PRODUTOS PARA RETIRADA
 // =====================================
 
-function carregarProdutosRetirada() {
+
+async function carregarProdutosRetirada() {
     const seletor = document.getElementById("retirada-produto");
     if (!seletor) return;
 
-    const produtos = obterProdutos();
+    seletor.innerHTML = '<option value="">Carregando produtos...</option>';
+
+    const produtos = await obterProdutos();
 
     seletor.innerHTML = '<option value="">Selecione um produto</option>';
 
@@ -178,17 +179,18 @@ function carregarProdutosRetirada() {
     });
 }
 
+
 // =====================================
 // CONFIRMAR VENDA E DAR BAIXA NO ESTOQUE
 // =====================================
 
 const formularioRetirada = document.getElementById("form-retirada");
 
+
 if (formularioRetirada) {
-    // A validação será feita pelo próprio código abaixo.
     formularioRetirada.noValidate = true;
 
-    formularioRetirada.addEventListener("submit", function(event) {
+    formularioRetirada.addEventListener("submit", async function(event) {
         event.preventDefault();
 
         const responsavel = document
@@ -210,70 +212,52 @@ if (formularioRetirada) {
             return;
         }
 
-        const produtos = obterProdutos();
+        try {
+            const resposta = await fetch("http://localhost:3000/api/vendas", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    responsavel,
+                    cliente,
+                    whatsapp,
+                    itens: itensRetirada.map(item => ({
+                        produtoId: Number(item.id),
+                        quantidade: Number(item.quantidade)
+                    }))
+                })
+            });
 
-        // Conferir todo o estoque antes de realizar qualquer baixa.
-        for (const item of itensRetirada) {
-            const produto = produtos.find(
-                p => String(p.id) === String(item.id)
+            const resultado = await resposta.json();
+
+            if (!resposta.ok) {
+                throw new Error(resultado.mensagem || "Erro ao registrar venda.");
+            }
+
+            itensRetirada = [];
+            formularioRetirada.reset();
+
+            mostrarItensRetirada();
+
+            await carregarEstoque();
+            await carregarProdutosRetirada();
+            await carregarProdutosEntrada();
+            await carregarHistorico();
+
+            alert(
+                `Venda registrada com sucesso! Total: R$ ${
+                    Number(resultado.total).toFixed(2).replace(".", ",")
+                } 💗`
             );
 
-            if (!produto) {
-                alert("Um dos produtos não foi encontrado.");
-                return;
-            }
-
-            if (item.quantidade > Number(produto.estoque || 0)) {
-                alert(
-                    `Estoque insuficiente para ${produto.nome}. ` +
-                    `Disponível: ${Number(produto.estoque) || 0}.`
-                );
-                return;
-            }
+        } catch (erro) {
+            console.error("Erro ao registrar venda:", erro);
+            alert(erro.message);
         }
-
-        // Descontar as quantidades do estoque.
-        itensRetirada.forEach(item => {
-            const produto = produtos.find(
-                p => String(p.id) === String(item.id)
-            );
-
-            produto.estoque = Number(produto.estoque || 0) - item.quantidade;
-        });
-
-        // Salvar o estoque atualizado.
-        salvarProdutos(produtos);
-
-        // Criar registro da venda.
-        const historico = obterHistorico();
-
-        historico.push({
-            id: Date.now(),
-            tipo: "retirada",
-            responsavel,
-            cliente,
-            whatsapp,
-            data: new Date().toISOString(),
-            itens: itensRetirada.map(item => ({ ...item }))
-        });
-
-        localStorage.setItem(
-            "explicita-movimentacoes",
-            JSON.stringify(historico)
-        );
-
-        // Limpar formulário e lista de produtos.
-        itensRetirada = [];
-        formularioRetirada.reset();
-
-        mostrarItensRetirada();
-        carregarEstoque();
-        carregarProdutosRetirada();
-        carregarHistorico();
-
-        alert("Venda registrada e estoque atualizado com sucesso! 💗");
     });
 }
+
 
 // =====================================
 // REGISTRAR ENTRADA DE MERCADORIAS
@@ -281,30 +265,37 @@ if (formularioRetirada) {
 
 const formularioEntrada = document.getElementById("form-entrada");
 
-function carregarProdutosEntrada() {
+
+async function carregarProdutosEntrada() {
     const seletor = document.getElementById("entrada-produto");
     if (!seletor) return;
 
-    const produtos = obterProdutos();
+    seletor.innerHTML = '<option value="">Carregando produtos...</option>';
+
+    const produtos = await obterProdutos();
 
     seletor.innerHTML = '<option value="">Selecione um produto</option>';
 
     produtos.forEach(produto => {
         const opcao = document.createElement("option");
         opcao.value = produto.id;
-        opcao.textContent = produto.nome;
+        opcao.textContent = `${produto.nome} — Estoque: ${Number(produto.estoque) || 0}`;
         seletor.appendChild(opcao);
     });
 }
 
+
+
 if (formularioEntrada) {
-    formularioEntrada.addEventListener("submit", function(event) {
+    formularioEntrada.addEventListener("submit", async function(event) {
         event.preventDefault();
 
         const id = document.getElementById("entrada-produto").value;
+
         const quantidade = Number(
             document.getElementById("entrada-quantidade").value
         );
+
         const responsavel = document
             .getElementById("entrada-responsavel").value.trim();
 
@@ -313,49 +304,41 @@ if (formularioEntrada) {
             return;
         }
 
-        const produtos = obterProdutos();
-        const produto = produtos.find(p => String(p.id) === String(id));
+        try {
+            const resposta = await fetch("http://localhost:3000/api/entradas", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    produtoId: Number(id),
+                    quantidade,
+                    responsavel
+                })
+            });
 
-        if (!produto) {
-            alert("Produto não encontrado.");
-            return;
+            const resultado = await resposta.json();
+
+            if (!resposta.ok) {
+                throw new Error(resultado.mensagem || "Erro ao registrar entrada.");
+            }
+
+            formularioEntrada.reset();
+
+            await carregarEstoque();
+            await carregarProdutosRetirada();
+            await carregarProdutosEntrada();
+            await carregarHistorico();
+
+            alert("Entrada registrada! Estoque atualizado com sucesso. 💗");
+
+        } catch (erro) {
+            console.error("Erro na entrada:", erro);
+            alert(erro.message);
         }
-
-        // Aumentar o estoque
-        produto.estoque = Number(produto.estoque || 0) + quantidade;
-
-        salvarProdutos(produtos);
-
-        // Registrar a entrada no histórico
-        const historico = obterHistorico();
-
-        historico.push({
-            id: Date.now(),
-            tipo: "entrada",
-            responsavel,
-            data: new Date().toISOString(),
-            itens: [{
-                id: produto.id,
-                nome: produto.nome,
-                quantidade
-            }]
-        });
-
-        localStorage.setItem(
-            "explicita-movimentacoes",
-            JSON.stringify(historico)
-        );
-
-        formularioEntrada.reset();
-
-        carregarEstoque();
-        carregarProdutosRetirada();
-        carregarProdutosEntrada();
-        carregarHistorico();
-
-        alert("Entrada registrada! Estoque atualizado com sucesso. 💗");
     });
 }
+
 
 
 // =====================================
@@ -391,7 +374,8 @@ function mostrarItensRetirada() {
     `).join("");
 }
 
-botaoAdicionarItem?.addEventListener("click", function() {
+
+botaoAdicionarItem?.addEventListener("click", async function() {
     const seletor = document.getElementById("retirada-produto");
     const campoQuantidade = document.getElementById("retirada-quantidade");
 
@@ -408,41 +392,51 @@ botaoAdicionarItem?.addEventListener("click", function() {
         return;
     }
 
-    const produtos = obterProdutos();
-    const produto = produtos.find(p => String(p.id) === String(id));
+    try {
+        const produtos = await obterProdutos();
 
-    if (!produto) {
-        alert("Produto não encontrado.");
-        return;
+        const produto = produtos.find(
+            p => String(p.id) === String(id)
+        );
+
+        if (!produto) {
+            alert("Produto não encontrado.");
+            return;
+        }
+
+        const itemExistente = itensRetirada.find(
+            item => String(item.id) === String(produto.id)
+        );
+
+        const quantidadeTotal = quantidade + (
+            itemExistente ? itemExistente.quantidade : 0
+        );
+
+        if (quantidadeTotal > Number(produto.estoque || 0)) {
+            alert("Quantidade maior que o estoque disponível.");
+            return;
+        }
+
+        if (itemExistente) {
+            itemExistente.quantidade += quantidade;
+        } else {
+            itensRetirada.push({
+                id: produto.id,
+                nome: produto.nome,
+                quantidade
+            });
+        }
+
+        mostrarItensRetirada();
+        campoQuantidade.value = 1;
+        seletor.value = "";
+
+    } catch (erro) {
+        console.error("Erro ao selecionar produto:", erro);
+        alert("Não foi possível carregar os produtos.");
     }
-
-    const itemExistente = itensRetirada.find(
-        item => String(item.id) === String(produto.id)
-    );
-
-    const quantidadeTotal = quantidade + (
-        itemExistente ? itemExistente.quantidade : 0
-    );
-
-    if (quantidadeTotal > Number(produto.estoque || 0)) {
-        alert("Quantidade maior que o estoque disponível.");
-        return;
-    }
-
-    if (itemExistente) {
-        itemExistente.quantidade += quantidade;
-    } else {
-        itensRetirada.push({
-            id: produto.id,
-            nome: produto.nome,
-            quantidade: quantidade
-        });
-    }
-
-    mostrarItensRetirada();
-    campoQuantidade.value = 1;
-    seletor.value = "";
 });
+
 
 window.removerItemRetirada = function(indice) {
     itensRetirada.splice(indice, 1);
@@ -451,68 +445,94 @@ window.removerItemRetirada = function(indice) {
 
 
 
-function carregarHistorico() {
-    const produtos = obterProdutos();
-    // Atualizar resumo do estoque
-const totalProdutos = document.getElementById("total-produtos");
-const totalUnidades = document.getElementById("total-unidades");
-const estoqueBaixo = document.getElementById("produtos-estoque-baixo");
 
-if (totalProdutos) {
-    totalProdutos.textContent = produtos.length;
-}
-
-if (totalUnidades) {
-    totalUnidades.textContent = produtos.reduce(
-        (total, produto) => total + (Number(produto.estoque) || 0), 0
-    );
-}
-
-if (estoqueBaixo) {
-    estoqueBaixo.textContent = produtos.filter(
-        produto => (Number(produto.estoque) || 0) <= 5
-    ).length;
-}
+async function carregarHistorico() {
     const lista = document.getElementById("lista-historico");
-    if (!lista) return;
 
-    const historico = obterHistorico();
+    try {
+        const [produtos, resposta] = await Promise.all([
+            obterProdutos(),
+            fetch("http://localhost:3000/api/movimentacoes")
+        ]);
 
-    if (historico.length === 0) {
-        lista.innerHTML = "<p>Nenhuma movimentação registrada.</p>";
-        return;
+        if (!resposta.ok) {
+            throw new Error("Não foi possível carregar o histórico.");
+        }
+
+        const historico = await resposta.json();
+
+        // Atualizar resumo do estoque
+        const totalProdutos = document.getElementById("total-produtos");
+        const totalUnidades = document.getElementById("total-unidades");
+        const estoqueBaixo = document.getElementById("produtos-estoque-baixo");
+
+        if (totalProdutos) {
+            totalProdutos.textContent = produtos.length;
+        }
+
+        if (totalUnidades) {
+            totalUnidades.textContent = produtos.reduce(
+                (total, produto) => total + (Number(produto.estoque) || 0), 0
+            );
+        }
+
+        if (estoqueBaixo) {
+            estoqueBaixo.textContent = produtos.filter(
+                produto => (Number(produto.estoque) || 0) <= 5
+            ).length;
+        }
+
+        if (!lista) return;
+
+        lista.innerHTML = "";
+
+        if (historico.length === 0) {
+            lista.innerHTML = "<p>Nenhuma movimentação registrada.</p>";
+            return;
+        }
+
+        historico.forEach(movimento => {
+            const card = document.createElement("div");
+            card.style.cssText = "padding:15px; border-bottom:1px solid #ddd; margin-bottom:10px;";
+
+            const titulo = document.createElement("strong");
+            titulo.textContent = movimento.tipo === "entrada"
+                ? "📦 Entrada de mercadorias"
+                : "🛍️ Venda / Retirada";
+
+            card.appendChild(titulo);
+
+            const campos = [
+                ["Responsável", movimento.responsavel],
+                ["Cliente", movimento.cliente],
+                ["WhatsApp", movimento.whatsapp],
+                ["Produto", movimento.produto],
+                ["Quantidade", movimento.quantidade],
+                ["Data", movimento.data
+                    ? new Date(movimento.data).toLocaleString("pt-BR")
+                    : ""]
+            ];
+
+            campos.forEach(([rotulo, valor]) => {
+                if (valor === null || valor === undefined || valor === "") return;
+
+                const paragrafo = document.createElement("p");
+                paragrafo.textContent = `${rotulo}: ${valor}`;
+                card.appendChild(paragrafo);
+            });
+
+            lista.appendChild(card);
+        });
+
+    } catch (erro) {
+        console.error("Erro ao carregar histórico:", erro);
+
+        if (lista) {
+            lista.innerHTML = "<p>Não foi possível carregar o histórico.</p>";
+        }
     }
-
-    lista.innerHTML = historico.slice().reverse().map(movimento => `
-        <div style="padding:15px; border-bottom:1px solid #ddd; margin-bottom:10px;">
-
-            <strong>
-                ${movimento.tipo === "entrada"
-                    ? "📦 Entrada de mercadorias"
-                    : "🛍️ Venda / Retirada"}
-            </strong>
-
-            <p><strong>Responsável:</strong> ${movimento.responsavel}</p>
-
-            ${movimento.cliente
-                ? `<p><strong>Cliente:</strong> ${movimento.cliente}</p>`
-                : ""}
-
-            ${movimento.whatsapp
-                ? `<p><strong>WhatsApp:</strong> ${movimento.whatsapp}</p>`
-                : ""}
-
-            <p><strong>Data:</strong> ${new Date(movimento.data).toLocaleString("pt-BR")}</p>
-
-            <p><strong>Produtos:</strong></p>
-
-            ${(movimento.itens || []).map(item => `
-                <p>${item.quantidade}x ${item.nome}</p>
-            `).join("")}
-
-        </div>
-    `).join("");
 }
+
 
 // =====================================
 // CADASTRAR PRODUTOS NO PAINEL ADMIN
@@ -561,8 +581,9 @@ campoCadastroImagem?.addEventListener("change", function() {
     leitor.readAsDataURL(arquivo);
 });
 
-// Salvar produto
-formularioCadastroProduto?.addEventListener("submit", function(event) {
+
+ // Salvar produto no SQL Server
+formularioCadastroProduto?.addEventListener("submit", async function(event) {
     event.preventDefault();
 
     const nome = document.getElementById(
@@ -591,34 +612,44 @@ formularioCadastroProduto?.addEventListener("submit", function(event) {
 
     const leitor = new FileReader();
 
-    leitor.onload = function(event) {
-        const produtos = obterProdutos();
+    leitor.onload = async function(event) {
+        try {
+            const resposta = await fetch("http://localhost:3000/api/produtos", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    nome,
+                    categoria,
+                    preco,
+                    imagem: event.target.result
+                })
+            });
 
-        const novoProduto = {
-            id: Date.now(),
-            nome: nome,
-            categoria: categoria,
-            preco: preco,
-            imagem: event.target.result,
-            estoque: 0
-        };
+            const resultado = await resposta.json();
 
-        produtos.push(novoProduto);
+            if (!resposta.ok) {
+                throw new Error(resultado.mensagem || "Erro ao cadastrar produto.");
+            }
 
-        salvarProdutos(produtos);
+            formularioCadastroProduto.reset();
+            previewCadastroImagem.innerHTML = "";
 
-        formularioCadastroProduto.reset();
-        previewCadastroImagem.innerHTML = "";
+            await carregarEstoque();
+            await carregarProdutosRetirada();
+            await carregarProdutosEntrada();
 
-        carregarEstoque();
-        carregarProdutosRetirada();
-        carregarProdutosEntrada();
-        carregarHistorico();
+            alert("Produto cadastrado no banco de dados com sucesso! 💗");
 
-        alert("Produto cadastrado com sucesso! Agora registre a quantidade no estoque. 💗");
+        } catch (erro) {
+            console.error("Erro ao cadastrar produto:", erro);
+            alert(erro.message);
+        }
     };
 
     leitor.readAsDataURL(arquivo);
 });
+
 
 

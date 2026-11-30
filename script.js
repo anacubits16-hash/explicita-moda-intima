@@ -9,43 +9,35 @@
 // CADASTRO E CARREGAMENTO DOS PRODUTOS
 // =========================================
 
-let produtos = JSON.parse(localStorage.getItem("produtos")) || [
-    { id: 1, nome: "Conjunto de Lingerie Rendado", categoria: "Lingerie", preco: 89.90, imagem: "https://images.unsplash.com/photo-1566174053879-31528523f8ae?w=600" },
-    { id: 2, nome: "Conjunto Lingerie Delicado", categoria: "Lingerie", preco: 79.90, imagem: "https://images.unsplash.com/photo-1589310243389-96a5483213a8?w=600" },
-    { id: 3, nome: "Calcinha Confort", categoria: "Calcinhas", preco: 19.90, imagem: "https://images.unsplash.com/photo-1583846783214-7229a91b20ed?w=600" },
-    { id: 4, nome: "Calcinha Rendada", categoria: "Calcinhas", preco: 24.90, imagem: "https://images.unsplash.com/photo-1566174053879-31528523f8ae?w=600" },
-    { id: 5, nome: "Conjunto Plus Size", categoria: "Plus Size", preco: 99.90, imagem: "https://images.unsplash.com/photo-1595341888016-a392ef81b7de?w=600" },
-    { id: 6, nome: "Lingerie Plus Size", categoria: "Plus Size", preco: 109.90, imagem: "https://images.unsplash.com/photo-1589310243389-96a5483213a8?w=600" },
-    { id: 7, nome: "Sutiã Básico", categoria: "Sutiãs", preco: 49.90, imagem: "https://images.unsplash.com/photo-1589310243389-96a5483213a8?w=600" },
-    { id: 8, nome: "Sutiã Rendado", categoria: "Sutiãs", preco: 59.90, imagem: "https://images.unsplash.com/photo-1566174053879-31528523f8ae?w=600" },
-    { id: 9, nome: "Cueca Confort", categoria: "Cuecas", preco: 34.90, imagem: "https://images.unsplash.com/photo-1618354691373-d851c5c3a990?w=600" },
-    { id: 10, nome: "Cueca Boxer", categoria: "Cuecas", preco: 39.90, imagem: "https://images.unsplash.com/photo-1618354691373-d851c5c3a990?w=600" },
-    { id: 11, nome: "Kit de Meias", categoria: "Meias", preco: 24.90, imagem: "https://images.unsplash.com/photo-1582966772680-860e372bb558?w=600" },
-    { id: 12, nome: "Meia Casual", categoria: "Meias", preco: 14.90, imagem: "https://images.unsplash.com/photo-1582966772680-860e372bb558?w=600" },
-    { id: 13, nome: "Camisola Elegante", categoria: "Camisolas", preco: 79.90, imagem: "https://images.unsplash.com/photo-1566206091558-7f218b696731?w=600" },
-    { id: 14, nome: "Camisola Confortável", categoria: "Camisolas", preco: 69.90, imagem: "https://images.unsplash.com/photo-1566206091558-7f218b696731?w=600" },
-    { id: 15, nome: "Baby-doll Delicado", categoria: "Baby-doll", preco: 69.90, imagem: "https://images.unsplash.com/photo-1566174053879-31528523f8ae?w=600" },
-    { id: 16, nome: "Baby-doll Confort", categoria: "Baby-doll", preco: 74.90, imagem: "https://images.unsplash.com/photo-1566206091558-7f218b696731?w=600" },
-    { id: 17, nome: "Brinco Delicado", categoria: "Brincos", preco: 25.90, imagem: "https://images.unsplash.com/photo-1535632066927-ab7c9ab60908?w=600" },
-    { id: 18, nome: "Colar Dourado", categoria: "Colares", preco: 39.90, imagem: "https://images.unsplash.com/photo-1599643478518-a784e5dc4c8f?w=600" },
-    { id: 19, nome: "Pulseira Elegante", categoria: "Pulseiras", preco: 32.90, imagem: "https://images.unsplash.com/photo-1611591437281-460bfbe1220a?w=600" },
-    { id: 20, nome: "Acessório Feminino", categoria: "Outros acessórios", preco: 29.90, imagem: "https://images.unsplash.com/photo-1617038220319-276d3cfab638?w=600" },
-    { id: 21, nome: "Kit Skin Care", categoria: "Skin Care", preco: 69.90, imagem: "https://images.unsplash.com/photo-1608248543803-ba4f8c70ae0b?w=600" },
-    { id: 22, nome: "Kit Maquiagem", categoria: "Maquiagem", preco: 89.90, imagem: "https://images.unsplash.com/photo-1522335789203-aabd1fc54bc9?w=600" }
-];
+// =========================================
+// PRODUTOS CARREGADOS DO SQL SERVER
+// =========================================
 
-// Preparar o estoque sem apagar quantidades existentes
-produtos = produtos.map(produto => ({
-    ...produto,
-    estoque: Number.isFinite(Number(produto.estoque))
-        ? Number(produto.estoque)
-        : 0
-}));
+let produtos = [];
 
-// Salvar a lista atualizada
-localStorage.setItem("produtos", JSON.stringify(produtos));
+async function carregarProdutosBanco() {
+    try {
+        const resposta = await fetch("http://localhost:3000/api/produtos");
 
+        if (!resposta.ok) {
+            throw new Error("Erro ao buscar produtos.");
+        }
 
+        produtos = await resposta.json();
+
+        console.log("Produtos carregados do SQL Server:", produtos);
+
+    } catch (erro) {
+        console.error("Erro ao carregar produtos:", erro);
+
+        produtos = [];
+
+        if (listaProdutos) {
+            listaProdutos.innerHTML =
+                "<p>Não foi possível carregar os produtos. Tente novamente.</p>";
+        }
+    }
+}
 // =========================================
 // CONFIGURAÇÕES
 // =========================================
@@ -478,42 +470,53 @@ function mostrarProdutosAdmin() {
     });
 }
 
-function salvarProduto(id, nome, categoria, preco, imagem) {
-    console.log("Salvando produto:", nome, categoria, preco);
 
-    if (id) {
-        const produto = produtos.find(p => p.id === Number(id));
+async function salvarProduto(id, nome, categoria, preco, imagem) {
+    try {
+        const editando = Boolean(id);
 
-        if (produto) {
-            Object.assign(produto, {
+        const url = editando
+            ? `http://localhost:3000/api/produtos/${id}`
+            : "http://localhost:3000/api/produtos";
+
+        const resposta = await fetch(url, {
+            method: editando ? "PUT" : "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
                 nome,
                 categoria,
                 preco,
                 imagem
-            });
-        }
-    } else {
-        produtos.push({
-            id: Math.max(0, ...produtos.map(p => p.id)) + 1,
-            nome,
-            categoria,
-            preco,
-            imagem
+            })
         });
+
+        const dados = await resposta.json();
+
+        if (!resposta.ok) {
+            throw new Error(dados.mensagem || "Erro ao salvar produto.");
+        }
+
+        await carregarProdutosBanco();
+
+        formularioProduto.reset();
+        document.getElementById("produto-id").value = "";
+        previewImagem.innerHTML = "";
+
+        mostrarProdutos();
+        mostrarProdutosAdmin();
+
+        alert(dados.mensagem);
+
+    } catch (erro) {
+        console.error("Erro ao salvar produto:", erro);
+        alert(erro.message);
     }
-
-    formularioProduto.reset();
-    document.getElementById("produto-id").value = "";
-    previewImagem.innerHTML = "";
-
-    localStorage.setItem("produtos", JSON.stringify(produtos));
-
-    mostrarProdutos();
-    mostrarProdutosAdmin();
-
 }
 
-formularioProduto?.addEventListener("submit", function(event) {
+
+formularioProduto?.addEventListener("submit", async function(event) {
     console.log("FORMULÁRIO ENVIADO!");
     event.preventDefault();
 
@@ -539,18 +542,18 @@ formularioProduto?.addEventListener("submit", function(event) {
 
         const leitor = new FileReader();
 
-        leitor.onload = function(event) {
-            salvarProduto(id, nome, categoria, preco, event.target.result);
-        };
+leitor.onload = async function(event) {
+    await salvarProduto(id, nome, categoria, preco, event.target.result);
+};
 
         leitor.readAsDataURL(arquivoImagem);
         return;
     }
 
-    if (imagemAtual) {
-        salvarProduto(id, nome, categoria, preco, imagemAtual);
-        return;
-    }
+if (imagemAtual) {
+    await salvarProduto(id, nome, categoria, preco, imagemAtual);
+    return;
+}
 
     alert("Escolha uma foto para o produto.");
 });
@@ -575,40 +578,50 @@ window.editarProduto = function(id) {
     formularioProduto.scrollIntoView({ behavior: "smooth" });
 };
 
-window.excluirProduto = function(id) {
-    if (!confirm("Deseja realmente excluir este produto?")) return;
 
-    const indice = produtos.findIndex(p =>
-        String(p.id) === String(id)
-    );
-
-    if (indice === -1) {
-        alert("Não foi possível localizar este produto.");
+async function excluirProduto(id) {
+    if (!confirm("Deseja realmente excluir este produto?")) {
         return;
     }
 
-    produtos.splice(indice, 1);
+    try {
+        const resposta = await fetch(
+            `http://localhost:3000/api/produtos/${id}`,
+            {
+                method: "DELETE"
+            }
+        );
 
-    localStorage.setItem("produtos", JSON.stringify(produtos));
+        const dados = await resposta.json();
 
-    mostrarProdutos();
-    mostrarProdutosAdmin();
+        if (!resposta.ok) {
+            throw new Error(dados.mensagem || "Erro ao excluir produto.");
+        }
 
-    alert("Produto excluído com sucesso! 💗");
-};
+        await carregarProdutosBanco();
+
+        mostrarProdutos();
+        mostrarProdutosAdmin();
+
+        alert(dados.mensagem || "Produto excluído com sucesso!");
+
+    } catch (erro) {
+        console.error("Erro ao excluir produto:", erro);
+        alert(erro.message);
+    }
+}
+
+window.excluirProduto = excluirProduto;
+
 window.excluirProdutoPorIndice = function(indice) {
-    if (!confirm("Deseja realmente excluir este produto?")) return;
+    const produto = produtos[indice];
 
-    if (indice < 0 || indice >= produtos.length) return;
+    if (!produto) {
+        alert("Produto não encontrado.");
+        return;
+    }
 
-    produtos.splice(indice, 1);
-
-    localStorage.setItem("produtos", JSON.stringify(produtos));
-
-    mostrarProdutos();
-    mostrarProdutosAdmin();
-
-    alert("Produto excluído com sucesso! 💗");
+    excluirProduto(produto.id);
 };
 
 window.editarProdutoPorIndice = function(indice) {
@@ -669,7 +682,16 @@ document.getElementById("exportar-produtos")?.addEventListener("click", () => {
 
 
 
-mostrarProdutos();
-atualizarCarrinho();
-mostrarProdutosAdmin();
+// =========================================
+// INICIAR LOJA COM PRODUTOS DO SQL SERVER
+// =========================================
 
+async function iniciarLoja() {
+    await carregarProdutosBanco();
+
+    mostrarProdutos();
+    atualizarCarrinho();
+    mostrarProdutosAdmin();
+}
+
+iniciarLoja();
