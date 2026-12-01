@@ -13,7 +13,7 @@
     <!-- LOGIN -->
     <main class="admin-container">
 
-        <section id="tela-login" class="login-container">
+        <section id="tela-login" class="login-container" style="display: block !important;">
             <div class="login-logo">
                 <h1>EXPLÍCITA</h1>
                 <p>GESTÃO DA LOJA</p>
@@ -42,7 +42,7 @@
 
 
         <!-- SISTEMA ADMINISTRATIVO -->
-        <section id="painel-admin" style="display:none;">
+        <section id="painel-admin" style="display: none !important;">
 
             <div class="layout-admin">
 
@@ -416,7 +416,8 @@
 
     </main>
 
-    <script src="admin.js"></script>
-
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="supabase-config.js"></script>
+<script src="admin.js"></script>
 </body>
 </html>

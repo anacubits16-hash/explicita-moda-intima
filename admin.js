@@ -9,11 +9,32 @@ const painelAdmin = document.getElementById("painel-admin");
 const mensagemLogin = document.getElementById("mensagem-login");
 const botaoSair = document.getElementById("sair-admin");
 
-const emailTeste = "admin@explicita.com";
-const senhaTeste = "123456";
+
+const API_URL = "http://localhost:3000";
+
+function obterToken() {
+    return sessionStorage.getItem("token-admin");
+}
+
+async function apiFetch(url, opcoes = {}) {
+    const token = obterToken();
+
+    const headers = {
+        ...opcoes.headers
+    };
+
+    if (token) {
+        headers.Authorization = `Bearer ${token}`;
+    }
+
+    return fetch(url, {
+        ...opcoes,
+        headers
+    });
+}
 
 // =====================================
-// LOGIN
+// LOGIN SEGURO
 // =====================================
 
 function mostrarPainel() {
@@ -26,29 +47,63 @@ function mostrarPainel() {
     carregarHistorico();
 }
 
-formularioLogin.addEventListener("submit", function(event) {
+telaLogin.style.display = "block";
+painelAdmin.style.display = "none";
+sessionStorage.removeItem("admin-logado");
+sessionStorage.removeItem("token-admin");
+sessionStorage.removeItem("usuario-admin");
+
+formularioLogin.addEventListener("submit", async function(event) {
     event.preventDefault();
 
     const email = document.getElementById("login-email").value.trim();
     const senha = document.getElementById("login-senha").value;
 
-    if (email === emailTeste && senha === senhaTeste) {
-        sessionStorage.setItem("admin-logado", "true");
+    mensagemLogin.textContent = "Verificando acesso...";
+
+    try {
+        const resposta = await fetch(`${API_URL}/api/login`, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({ email, senha })
+        });
+
+        const resultado = await resposta.json();
+
+        if (!resposta.ok) {
+            throw new Error(resultado.mensagem);
+        }
+
+        sessionStorage.setItem("token-admin", resultado.token);
+        sessionStorage.setItem(
+            "usuario-admin",
+            JSON.stringify(resultado.usuario)
+        );
+
         mostrarPainel();
-    } else {
-        mensagemLogin.textContent = "E-mail ou senha incorretos.";
+
+    } catch (erro) {
+        mensagemLogin.textContent =
+            erro.message || "Não foi possível realizar o login.";
     }
 });
 
+// =====================================
+// SAIR DO PAINEL
+// =====================================
+
 botaoSair.addEventListener("click", function() {
-    sessionStorage.removeItem("admin-logado");
+    sessionStorage.removeItem("token-admin");
+    sessionStorage.removeItem("usuario-admin");
+
     painelAdmin.style.display = "none";
     telaLogin.style.display = "block";
+
+    mensagemLogin.textContent = "";
 });
 
-if (sessionStorage.getItem("admin-logado") === "true") {
-    mostrarPainel();
-}
 
 // =====================================
 // NAVEGAÇÃO
@@ -213,7 +268,7 @@ if (formularioRetirada) {
         }
 
         try {
-            const resposta = await fetch("http://localhost:3000/api/vendas", {
+            const resposta = await apiFetch(`${API_URL}/api/vendas`, {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json"
@@ -305,8 +360,8 @@ if (formularioEntrada) {
         }
 
         try {
-            const resposta = await fetch("http://localhost:3000/api/entradas", {
-                method: "POST",
+const resposta = await apiFetch(`${API_URL}/api/entradas`, {          
+          method: "POST",
                 headers: {
                     "Content-Type": "application/json"
                 },
@@ -452,7 +507,7 @@ async function carregarHistorico() {
     try {
         const [produtos, resposta] = await Promise.all([
             obterProdutos(),
-            fetch("http://localhost:3000/api/movimentacoes")
+            apiFetch(`${API_URL}/api/movimentacoes`)
         ]);
 
         if (!resposta.ok) {
@@ -614,8 +669,8 @@ formularioCadastroProduto?.addEventListener("submit", async function(event) {
 
     leitor.onload = async function(event) {
         try {
-            const resposta = await fetch("http://localhost:3000/api/produtos", {
-                method: "POST",
+                const resposta = await apiFetch(`${API_URL}/api/produtos`, {       
+             method: "POST",
                 headers: {
                     "Content-Type": "application/json"
                 },

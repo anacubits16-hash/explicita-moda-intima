@@ -4,13 +4,90 @@ require("dotenv").config();
 const express = require("express");
 const cors = require("cors");
 const { conectarBanco, sql } = require("./database");
+const bcrypt = require("bcrypt");
+const jwt = require("jsonwebtoken");
 
 const app = express();
 
 app.use(cors());
 app.use(express.json({ limit: "5mb" }));
 
+// LOGIN DOS USUÁRIOS
+app.post("/api/login", async (req, res) => {
+    try {
+        const { email, senha } = req.body;
+
+        if (
+            typeof email !== "string" ||
+            typeof senha !== "string" ||
+            !email.trim() ||
+            !senha
+        ) {
+            return res.status(400).json({
+                mensagem: "Informe e-mail e senha."
+            });
+        }
+
+        const banco = await conectarBanco();
+
+        const resultado = await banco.request()
+            .input("email", sql.NVarChar(150), email.trim().toLowerCase())
+            .query(`
+                SELECT Id, Nome, Email, SenhaHash, Tipo
+                FROM Usuarios
+                WHERE Email = @email AND Ativo = 1
+            `);
+
+        if (resultado.recordset.length === 0) {
+            return res.status(401).json({
+                mensagem: "E-mail ou senha incorretos."
+            });
+        }
+
+        const usuario = resultado.recordset[0];
+
+        const senhaCorreta = await bcrypt.compare(
+            senha,
+            usuario.SenhaHash
+        );
+
+        if (!senhaCorreta) {
+            return res.status(401).json({
+                mensagem: "E-mail ou senha incorretos."
+            });
+        }
+
+        const token = jwt.sign(
+            {
+                id: usuario.Id,
+                tipo: usuario.Tipo
+            },
+            process.env.JWT_SECRET,
+            { expiresIn: "8h" }
+        );
+
+        res.json({
+            mensagem: "Login realizado com sucesso!",
+            token,
+            usuario: {
+                id: usuario.Id,
+                nome: usuario.Nome,
+                email: usuario.Email,
+                tipo: usuario.Tipo
+            }
+        });
+
+    } catch (erro) {
+        console.error("Erro no login:", erro);
+
+        res.status(500).json({
+            mensagem: "Erro ao realizar login."
+        });
+    }
+});
+
 // ROTA INICIAL
+
 app.get("/", (req, res) => {
     res.json({
         mensagem: "Servidor da Explicita Moda Intima funcionando!"
@@ -40,6 +117,39 @@ app.get("/teste-banco", async (req, res) => {
         });
     }
 });
+
+// PROTEGER ROTAS ADMINISTRATIVAS
+function exigirLogin(req, res, next) {
+    const autorizacao = req.headers.authorization;
+
+    if (!autorizacao || !autorizacao.startsWith("Bearer ")) {
+        return res.status(401).json({
+            mensagem: "Faça login para continuar."
+        });
+    }
+
+    const token = autorizacao.split(" ")[1];
+
+    try {
+        req.usuario = jwt.verify(token, process.env.JWT_SECRET);
+        next();
+    } catch (erro) {
+        return res.status(401).json({
+            mensagem: "Sessão inválida ou expirada. Faça login novamente."
+        });
+    }
+}
+
+// PERMITIR SOMENTE ADMINISTRADOR
+function exigirAdmin(req, res, next) {
+    if (req.usuario.tipo !== "admin") {
+        return res.status(403).json({
+            mensagem: "Acesso permitido somente ao administrador."
+        });
+    }
+
+    next();
+}
 
 // LISTAR PRODUTOS
 app.get("/api/produtos", async (req, res) => {
@@ -71,7 +181,7 @@ app.get("/api/produtos", async (req, res) => {
 });
 
 // CADASTRAR NOVO PRODUTO
-app.post("/api/produtos", async (req, res) => {
+app.post("/api/produtos", exigirLogin, exigirAdmin, async (req, res) => {
     try {
         const { nome, categoria, preco, imagem } = req.body;
 
@@ -140,7 +250,7 @@ app.post("/api/produtos", async (req, res) => {
     }
 });
 // EDITAR PRODUTO
-app.put("/api/produtos/:id", async (req, res) => {
+app.put("/api/produtos/:id", exigirLogin, exigirAdmin, async (req, res) => {
     try {
         const id = Number(req.params.id);
         const { nome, categoria, preco, imagem } = req.body;
@@ -202,7 +312,7 @@ app.put("/api/produtos/:id", async (req, res) => {
 });
 
 // EXCLUIR PRODUTO (DESATIVAR)
-app.delete("/api/produtos/:id", async (req, res) => {
+app.delete("/api/produtos/:id", exigirLogin, exigirAdmin, async (req, res) => {
     try {
         const id = Number(req.params.id);
 
@@ -244,7 +354,7 @@ app.delete("/api/produtos/:id", async (req, res) => {
 });
 
 // REGISTRAR VENDA E DESCONTAR ESTOQUE
-app.post("/api/vendas", async (req, res) => {
+app.post("/api/vendas", exigirLogin, async (req, res) => {
     const { itens, responsavel, cliente, whatsapp } = req.body;
 
     const nomeResponsavel =
@@ -401,7 +511,7 @@ const PORT = process.env.PORT || 3000;
 
 
 // REGISTRAR ENTRADA DE ESTOQUE
-app.post("/api/entradas", async (req, res) => {
+app.post("/api/entradas", exigirLogin, async (req, res) => {
     const { produtoId, quantidade, responsavel } = req.body;
 
     const id = Number(produtoId);
@@ -422,12 +532,11 @@ app.post("/api/entradas", async (req, res) => {
         });
     }
 
-    const transacao = new sql.Transaction();
+const banco = await conectarBanco();
+const transacao = new sql.Transaction(banco);
 
-    try {
-        const banco = await conectarBanco();
-
-        await transacao.begin();
+try {
+    await transacao.begin();
 
         const resultado = await new sql.Request(transacao)
             .input("id", sql.Int, id)
@@ -481,7 +590,7 @@ app.post("/api/entradas", async (req, res) => {
 
 
 // CONSULTAR HISTÓRICO DE MOVIMENTAÇÕES
-app.get("/api/movimentacoes", async (req, res) => {
+app.get("/api/movimentacoes", exigirLogin, async (req, res) => {
     try {
         const banco = await conectarBanco();
 

@@ -9,36 +9,7 @@ const painelAdmin = document.getElementById("painel-admin");
 const mensagemLogin = document.getElementById("mensagem-login");
 const botaoSair = document.getElementById("sair-admin");
 
-const emailTeste = "admin@explicita.com";
-const senhaTeste = "123456";
 
-// =====================================
-// LOGIN
-// =====================================
-
-function mostrarPainel() {
-    telaLogin.style.display = "none";
-    painelAdmin.style.display = "block";
-
-    carregarEstoque();
-    carregarProdutosRetirada();
-    carregarProdutosEntrada();
-    carregarHistorico();
-}
-
-formularioLogin.addEventListener("submit", function(event) {
-    event.preventDefault();
-
-    const email = document.getElementById("login-email").value.trim();
-    const senha = document.getElementById("login-senha").value;
-
-    if (email === emailTeste && senha === senhaTeste) {
-        sessionStorage.setItem("admin-logado", "true");
-        mostrarPainel();
-    } else {
-        mensagemLogin.textContent = "E-mail ou senha incorretos.";
-    }
-});
 
 botaoSair.addEventListener("click", function() {
     sessionStorage.removeItem("admin-logado");
@@ -46,9 +17,7 @@ botaoSair.addEventListener("click", function() {
     telaLogin.style.display = "block";
 });
 
-if (sessionStorage.getItem("admin-logado") === "true") {
-    mostrarPainel();
-}
+
 
 // =====================================
 // NAVEGAÇÃO
