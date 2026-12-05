@@ -59,20 +59,25 @@ function salvarCarrinho() {
     ));
 }
 
-const nomeArquivo = window.location.pathname.split("/").pop().toLowerCase();
+const nomeArquivo = window.location.pathname
+    .split("/")
+    .filter(Boolean)
+    .pop()
+    ?.toLowerCase()
+    .replace(".html", "") || "index";
 
 const paginasCategorias = {
-    "lingerie.html": ["Lingerie"],
-    "calcinhas.html": ["Calcinhas"],
-    "plus-size.html": ["Plus Size"],
-    "sutias.html": ["Sutiãs"],
-    "cuecas.html": ["Cuecas"],
-    "meias.html": ["Meias"],
-    "camisolas.html": ["Camisolas"],
-    "baby-doll.html": ["Baby-doll"],
-    "acessorios.html": ["Brincos", "Colares", "Pulseiras", "Outros acessórios"],
-    "maquiagem.html": ["Maquiagem"],
-    "skincare.html": ["Skin Care"]
+    "lingerie": ["Lingerie"],
+    "calcinhas": ["Calcinhas"],
+    "plus-size": ["Plus Size"],
+    "sutias": ["Sutiãs"],
+    "cuecas": ["Cuecas"],
+    "meias": ["Meias"],
+    "camisolas": ["Camisolas"],
+    "baby-doll": ["Baby-doll"],
+    "acessorios": ["Brincos", "Colares", "Pulseiras", "Outros acessórios"],
+    "maquiagem": ["Maquiagem"],
+    "skincare": ["Skin Care"]
 };
 
 const categoriasDaPagina = paginasCategorias[nomeArquivo] || null;
