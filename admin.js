@@ -289,18 +289,30 @@ async function carregarEstoque() {
         const estoque = Number(produto.estoque) || 0;
         const estoqueBaixo = estoque <= 5;
 
-        return `
-            <div class="card-produto-estoque">
-                <strong>${produto.nome}</strong>
+return `
+    <div class="card-produto-estoque">
+        <div class="cabecalho-produto">
+            <strong>${produto.nome}</strong>
 
-<button
-    type="button"
-    onclick="excluirProduto('${produto.id}', '${String(produto.nome).replace(/'/g, "\\'")}')"
-    class="botao-excluir-produto">
-    Excluir
-</button>
-                <p>${produto.categoria || ""}</p>
+            <div class="acoes-produto">
+                <button
+                    type="button"
+                    onclick="editarProduto(this.dataset.id)"
+                    data-id="${produto.id}"
+                    class="botao-editar-produto">
+                    Editar
+                </button>
 
+                <button
+                    type="button"
+                    onclick="excluirProduto('${produto.id}', '${String(produto.nome).replace(/'/g, "\\'")}')"
+                    class="botao-excluir-produto">
+                    Excluir
+                </button>
+            </div>
+        </div>
+
+        <p>${produto.categoria || ""}</p>
                 <p>
                     Preço: R$ ${Number(produto.preco).toFixed(2).replace(".", ",")}
                 </p>
@@ -828,8 +840,7 @@ try {
                 contentType: arquivo.type,
                 upsert: false
             });
-
-        if (erroUpload) throw erroUpload;
+                    if (erroUpload) throw erroUpload;
 
         const { data: imagemPublica } = window.supabaseClient
             .storage
@@ -840,11 +851,10 @@ try {
     }
 
     if (produtoEmEdicao) {
-        // Atualizar produto existente
         const dadosAtualizados = {
-            nome: nome,
+            nome,
             categoria_id: categoriaId,
-            preco: preco
+            preco
         };
 
         if (imagemUrl) {
@@ -861,13 +871,12 @@ try {
         alert("Produto atualizado com sucesso! 💗");
 
     } else {
-        // Cadastrar produto novo
         const { error } = await window.supabaseClient
             .from("produtos")
             .insert({
-                nome: nome,
+                nome,
                 categoria_id: categoriaId,
-                preco: preco,
+                preco,
                 imagem_url: imagemUrl,
                 estoque: 0,
                 ativo: true
@@ -875,60 +884,27 @@ try {
 
         if (error) throw error;
 
-        alert("Produto cadastrado com sucesso no Supabase! 💗");
+        alert("Produto cadastrado com sucesso! 💗");
     }
 
     formularioCadastroProduto.reset();
     previewCadastroImagem.innerHTML = "";
     produtoEmEdicao = null;
 
-    formularioCadastroProduto.querySelector(
-        'button[type="submit"]'
-    ).textContent = "Cadastrar produto";
+    formularioCadastroProduto
+        .querySelector('button[type="submit"]')
+        .textContent = "Cadastrar produto";
 
     await carregarEstoque();
     await carregarProdutosRetirada();
     await carregarProdutosEntrada();
     await carregarHistorico();
 
-        if (erroUpload) throw erroUpload;
-
-        // Obter endereço público da imagem
-        const { data: imagemPublica } = window.supabaseClient
-            .storage
-            .from("produtos")
-            .getPublicUrl(caminhoImagem);
-
-        // Cadastrar produto na tabela
-        const { error: erroCadastro } = await window.supabaseClient
-            .from("produtos")
-            .insert({
-                nome: nome,
-                categoria_id: categoriaId,
-                preco: preco,
-                imagem_url: imagemPublica.publicUrl,
-                estoque: 0,
-                ativo: true
-            });
-
-        if (erroCadastro) throw erroCadastro;
-
-        formularioCadastroProduto.reset();
-        previewCadastroImagem.innerHTML = "";
-
-        await carregarEstoque();
-        await carregarProdutosRetirada();
-        await carregarProdutosEntrada();
-        await carregarHistorico();
-
-        alert("Produto cadastrado com sucesso no Supabase! 💗");
-
-    } catch (erro) {
-        console.error("Erro ao cadastrar produto:", erro);
-        alert("Não foi possível cadastrar o produto: " + erro.message);
-    }
+} catch (erro) {
+    console.error("Erro ao salvar produto:", erro);
+    alert("Não foi possível salvar o produto: " + erro.message);
+}
 });
-
 
 // =====================================
 // CARREGAR CATEGORIAS DO SUPABASE
