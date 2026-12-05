@@ -201,6 +201,7 @@ async function excluirProduto(id, nome) {
     const confirmar = confirm(
         `Deseja realmente excluir "${nome}" da loja? O produto ficará inativo, mas seu histórico será preservado.`
     );
+    window.excluirProduto = excluirProduto;
 
     if (!confirmar) return;
 
