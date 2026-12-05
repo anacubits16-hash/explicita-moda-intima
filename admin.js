@@ -197,6 +197,32 @@ async function obterProdutos() {
 
 
 
+async function excluirProduto(id, nome) {
+    const confirmar = confirm(
+        `Deseja realmente excluir "${nome}" da loja? O produto ficará inativo, mas seu histórico será preservado.`
+    );
+
+    if (!confirmar) return;
+
+    try {
+        const { error } = await window.supabaseClient
+            .from("produtos")
+            .update({ ativo: false })
+            .eq("id", id);
+
+        if (error) throw error;
+
+        alert("Produto excluído da loja com sucesso!");
+
+        await carregarEstoque();
+        await carregarProdutosRetirada();
+
+    } catch (erro) {
+        console.error("Erro ao excluir produto:", erro);
+        alert("Não foi possível excluir o produto: " + erro.message);
+    }
+}
+
 
 async function carregarEstoque() {
     const lista = document.getElementById("lista-estoque");
@@ -218,6 +244,13 @@ async function carregarEstoque() {
         return `
             <div class="card-produto-estoque">
                 <strong>${produto.nome}</strong>
+
+<button
+    type="button"
+    onclick="excluirProduto('${produto.id}', '${String(produto.nome).replace(/'/g, "\\'")}')"
+    class="botao-excluir-produto">
+    Excluir
+</button>
                 <p>${produto.categoria || ""}</p>
 
                 <p>
