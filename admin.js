@@ -1,57 +1,54 @@
-
-// =====================================
-// PAINEL ADMINISTRATIVO - EXPLÍCITA
-// =====================================
-
 const formularioLogin = document.getElementById("form-login");
 const telaLogin = document.getElementById("tela-login");
 const painelAdmin = document.getElementById("painel-admin");
 const mensagemLogin = document.getElementById("mensagem-login");
 const botaoSair = document.getElementById("sair-admin");
 
+// ========================================
+// LOGIN SEGURO COM SUPABASE AUTH
+// ========================================
 
-const API_URL = "http://localhost:3000";
+// ========================================
+// LOGIN SEGURO COM SUPABASE AUTH
+// ========================================
 
-function obterToken() {
-    return sessionStorage.getItem("token-admin");
-}
+async function obterPerfilAdmin(userId) {
+    const { data: perfil, error } = await window.supabaseClient
+        .from("perfis")
+        .select("id, nome, tipo")
+        .eq("id", userId)
+        .maybeSingle();
 
-async function apiFetch(url, opcoes = {}) {
-    const token = obterToken();
-
-    const headers = {
-        ...opcoes.headers
-    };
-
-    if (token) {
-        headers.Authorization = `Bearer ${token}`;
+    if (error) {
+        throw new Error("Erro ao verificar perfil: " + error.message);
     }
 
-    return fetch(url, {
-        ...opcoes,
-        headers
-    });
-}
+    if (!perfil || String(perfil.tipo).toLowerCase() !== "admin") {
+        await window.supabaseClient.auth.signOut();
 
-// =====================================
-// LOGIN SEGURO
-// =====================================
+        throw new Error(
+            "Esta conta não possui permissão de administradora."
+        );
+    }
+
+    return perfil;
+}
 
 function mostrarPainel() {
     telaLogin.style.display = "none";
     painelAdmin.style.display = "block";
-
-    carregarEstoque();
-    carregarProdutosRetirada();
-    carregarProdutosEntrada();
-    carregarHistorico();
 }
 
-telaLogin.style.display = "block";
-painelAdmin.style.display = "none";
-sessionStorage.removeItem("admin-logado");
-sessionStorage.removeItem("token-admin");
-sessionStorage.removeItem("usuario-admin");
+async function entrarNoPainel(usuario) {
+    const perfil = await obterPerfilAdmin(usuario.id);
+
+    sessionStorage.setItem(
+        "usuario-admin",
+        JSON.stringify(perfil)
+    );
+
+    mostrarPainel();
+}
 
 formularioLogin.addEventListener("submit", async function(event) {
     event.preventDefault();
@@ -62,27 +59,17 @@ formularioLogin.addEventListener("submit", async function(event) {
     mensagemLogin.textContent = "Verificando acesso...";
 
     try {
-        const resposta = await fetch(`${API_URL}/api/login`, {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json"
-            },
-            body: JSON.stringify({ email, senha })
-        });
+        const { data, error } =
+            await window.supabaseClient.auth.signInWithPassword({
+                email,
+                password: senha
+            });
 
-        const resultado = await resposta.json();
+        if (error) throw error;
 
-        if (!resposta.ok) {
-            throw new Error(resultado.mensagem);
-        }
+        await entrarNoPainel(data.user);
 
-        sessionStorage.setItem("token-admin", resultado.token);
-        sessionStorage.setItem(
-            "usuario-admin",
-            JSON.stringify(resultado.usuario)
-        );
-
-        mostrarPainel();
+        mensagemLogin.textContent = "";
 
     } catch (erro) {
         mensagemLogin.textContent =
@@ -90,13 +77,41 @@ formularioLogin.addEventListener("submit", async function(event) {
     }
 });
 
-// =====================================
-// SAIR DO PAINEL
-// =====================================
+async function restaurarSessao() {
+    telaLogin.style.display = "block";
+    painelAdmin.style.display = "none";
 
-botaoSair.addEventListener("click", function() {
-    sessionStorage.removeItem("token-admin");
+    const { data, error } =
+        await window.supabaseClient.auth.getSession();
+
+    if (error || !data.session) return;
+
+    try {
+        await entrarNoPainel(data.session.user);
+    } catch (erro) {
+        await window.supabaseClient.auth.signOut();
+        mensagemLogin.textContent = erro.message;
+    }
+}
+
+// =====================================
+// NAVEGAÇÃO
+// =====================================
+// ========================================
+// SAIR DO PAINEL
+// ========================================
+
+botaoSair.addEventListener("click", async function() {
+
+    const { error } = await window.supabaseClient.auth.signOut();
+
+    if (error) {
+        mensagemLogin.textContent = "Erro ao sair: " + error.message;
+        return;
+    }
+
     sessionStorage.removeItem("usuario-admin");
+    sessionStorage.removeItem("token-admin");
 
     painelAdmin.style.display = "none";
     telaLogin.style.display = "block";
@@ -104,10 +119,8 @@ botaoSair.addEventListener("click", function() {
     mensagemLogin.textContent = "";
 });
 
-
-// =====================================
-// NAVEGAÇÃO
-// =====================================
+// Restaurar sessão ao abrir a página
+restaurarSessao();
 
 
 document.querySelectorAll("[data-painel]").forEach(botao => {
@@ -142,22 +155,41 @@ document.querySelectorAll("[data-painel]").forEach(botao => {
 // =====================================
 
 
+
 async function obterProdutos() {
     try {
-        const resposta = await fetch("http://localhost:3000/api/produtos");
+        const { data, error } = await window.supabaseClient
+            .from("produtos")
+            .select(`
+                id,
+                nome,
+                preco,
+                estoque,
+                ativo,
+                categoria_id,
+                categorias (
+                    nome
+                )
+            `)
+            .eq("ativo", true)
+            .order("nome");
 
-        if (!resposta.ok) {
-            throw new Error("Não foi possível carregar os produtos.");
+        if (error) {
+            throw error;
         }
 
-        return await resposta.json();
+        return data.map(produto => ({
+            ...produto,
+            categoria: produto.categorias?.nome || ""
+        }));
 
     } catch (erro) {
         console.error("Erro ao buscar produtos:", erro);
-        alert("Não foi possível carregar os produtos do banco de dados.");
+        alert("Não foi possível carregar os produtos do Supabase.");
         return [];
     }
 }
+
 
 // =====================================
 // MOSTRAR ESTOQUE
@@ -242,6 +274,7 @@ async function carregarProdutosRetirada() {
 const formularioRetirada = document.getElementById("form-retirada");
 
 
+
 if (formularioRetirada) {
     formularioRetirada.noValidate = true;
 
@@ -268,26 +301,21 @@ if (formularioRetirada) {
         }
 
         try {
-            const resposta = await apiFetch(`${API_URL}/api/vendas`, {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json"
-                },
-                body: JSON.stringify({
-                    responsavel,
-                    cliente,
-                    whatsapp,
-                    itens: itensRetirada.map(item => ({
+            const { data: resultado, error } =
+                await window.supabaseClient.rpc("registrar_venda", {
+                    p_responsavel: responsavel,
+                    p_cliente: cliente,
+                    p_whatsapp: whatsapp,
+                    p_itens: itensRetirada.map(item => ({
                         produtoId: Number(item.id),
                         quantidade: Number(item.quantidade)
                     }))
-                })
-            });
+                });
 
-            const resultado = await resposta.json();
+            if (error) throw error;
 
-            if (!resposta.ok) {
-                throw new Error(resultado.mensagem || "Erro ao registrar venda.");
+            if (!resultado || resultado.sucesso !== true) {
+                throw new Error("Não foi possível confirmar o registro da venda.");
             }
 
             itensRetirada = [];
@@ -301,17 +329,18 @@ if (formularioRetirada) {
             await carregarHistorico();
 
             alert(
-                `Venda registrada com sucesso! Total: R$ ${
+                `Venda registrada com sucesso! Pedido: ${resultado.numero_pedido}. Total: R$ ${
                     Number(resultado.total).toFixed(2).replace(".", ",")
                 } 💗`
             );
 
         } catch (erro) {
             console.error("Erro ao registrar venda:", erro);
-            alert(erro.message);
+            alert(erro.message || "Não foi possível registrar a venda.");
         }
     });
 }
+
 
 
 // =====================================
@@ -341,11 +370,14 @@ async function carregarProdutosEntrada() {
 
 
 
+
 if (formularioEntrada) {
     formularioEntrada.addEventListener("submit", async function(event) {
         event.preventDefault();
 
-        const id = document.getElementById("entrada-produto").value;
+        const id = Number(
+            document.getElementById("entrada-produto").value
+        );
 
         const quantidade = Number(
             document.getElementById("entrada-quantidade").value
@@ -354,29 +386,26 @@ if (formularioEntrada) {
         const responsavel = document
             .getElementById("entrada-responsavel").value.trim();
 
-        if (!id || !Number.isInteger(quantidade) || quantidade < 1 || !responsavel) {
+        if (
+            !Number.isInteger(id) ||
+            id <= 0 ||
+            !Number.isInteger(quantidade) ||
+            quantidade < 1 ||
+            !responsavel
+        ) {
             alert("Preencha todos os campos corretamente.");
             return;
         }
 
         try {
-const resposta = await apiFetch(`${API_URL}/api/entradas`, {          
-          method: "POST",
-                headers: {
-                    "Content-Type": "application/json"
-                },
-                body: JSON.stringify({
-                    produtoId: Number(id),
-                    quantidade,
-                    responsavel
-                })
-            });
+            const { error } = await window.supabaseClient
+                .rpc("registrar_entrada_estoque", {
+                    p_produto_id: id,
+                    p_quantidade: quantidade,
+                    p_responsavel: responsavel
+                });
 
-            const resultado = await resposta.json();
-
-            if (!resposta.ok) {
-                throw new Error(resultado.mensagem || "Erro ao registrar entrada.");
-            }
+            if (error) throw error;
 
             formularioEntrada.reset();
 
@@ -389,10 +418,11 @@ const resposta = await apiFetch(`${API_URL}/api/entradas`, {
 
         } catch (erro) {
             console.error("Erro na entrada:", erro);
-            alert(erro.message);
+            alert("Não foi possível registrar a entrada: " + erro.message);
         }
     });
 }
+
 
 
 
@@ -501,20 +531,31 @@ window.removerItemRetirada = function(indice) {
 
 
 
+
 async function carregarHistorico() {
     const lista = document.getElementById("lista-historico");
 
     try {
-        const [produtos, resposta] = await Promise.all([
+        const [produtos, resultado] = await Promise.all([
             obterProdutos(),
-            apiFetch(`${API_URL}/api/movimentacoes`)
+            window.supabaseClient
+                .from("movimentacoes_estoque")
+                .select(`
+                    id,
+                    tipo,
+                    quantidade,
+                    motivo,
+                    criado_em,
+                    produtos (
+                        nome
+                    )
+                `)
+                .order("criado_em", { ascending: false })
         ]);
 
-        if (!resposta.ok) {
-            throw new Error("Não foi possível carregar o histórico.");
-        }
+        if (resultado.error) throw resultado.error;
 
-        const historico = await resposta.json();
+        const historico = resultado.data || [];
 
         // Atualizar resumo do estoque
         const totalProdutos = document.getElementById("total-produtos");
@@ -527,7 +568,8 @@ async function carregarHistorico() {
 
         if (totalUnidades) {
             totalUnidades.textContent = produtos.reduce(
-                (total, produto) => total + (Number(produto.estoque) || 0), 0
+                (total, produto) => total + (Number(produto.estoque) || 0),
+                0
             );
         }
 
@@ -548,24 +590,41 @@ async function carregarHistorico() {
 
         historico.forEach(movimento => {
             const card = document.createElement("div");
-            card.style.cssText = "padding:15px; border-bottom:1px solid #ddd; margin-bottom:10px;";
+            card.style.cssText =
+                "padding:15px; border-bottom:1px solid #ddd; margin-bottom:10px;";
+
+            const motivo = movimento.motivo || "";
+
+            function extrairCampo(padrao) {
+                const encontrado = motivo.match(padrao);
+                return encontrado ? encontrado[1].trim() : "";
+            }
 
             const titulo = document.createElement("strong");
+
             titulo.textContent = movimento.tipo === "entrada"
                 ? "📦 Entrada de mercadorias"
-                : "🛍️ Venda / Retirada";
+                : movimento.tipo === "venda"
+                    ? "🛍️ Venda / Retirada"
+                    : "Movimentação de estoque";
 
             card.appendChild(titulo);
 
             const campos = [
-                ["Responsável", movimento.responsavel],
-                ["Cliente", movimento.cliente],
-                ["WhatsApp", movimento.whatsapp],
-                ["Produto", movimento.produto],
+                [
+                    "Responsável",
+                    extrairCampo(/(?:Responsável pela entrada|Responsável):\s*([^|]+)/i)
+                ],
+                ["Cliente", extrairCampo(/Cliente:\s*([^|]+)/i)],
+                ["WhatsApp", extrairCampo(/WhatsApp:\s*([^|]+)/i)],
+                ["Produto", movimento.produtos?.nome || ""],
                 ["Quantidade", movimento.quantidade],
-                ["Data", movimento.data
-                    ? new Date(movimento.data).toLocaleString("pt-BR")
-                    : ""]
+                [
+                    "Data",
+                    movimento.criado_em
+                        ? new Date(movimento.criado_em).toLocaleString("pt-BR")
+                        : ""
+                ]
             ];
 
             campos.forEach(([rotulo, valor]) => {
@@ -587,6 +646,7 @@ async function carregarHistorico() {
         }
     }
 }
+
 
 
 // =====================================
@@ -637,7 +697,11 @@ campoCadastroImagem?.addEventListener("change", function() {
 });
 
 
- // Salvar produto no SQL Server
+
+// =====================================
+// CADASTRAR PRODUTOS NO SUPABASE
+// =====================================
+
 formularioCadastroProduto?.addEventListener("submit", async function(event) {
     event.preventDefault();
 
@@ -645,9 +709,9 @@ formularioCadastroProduto?.addEventListener("submit", async function(event) {
         "cadastro-produto-nome"
     ).value.trim();
 
-    const categoria = document.getElementById(
+    const categoriaId = Number(document.getElementById(
         "cadastro-produto-categoria"
-    ).value;
+    ).value);
 
     const preco = Number(document.getElementById(
         "cadastro-produto-preco"
@@ -655,7 +719,14 @@ formularioCadastroProduto?.addEventListener("submit", async function(event) {
 
     const arquivo = campoCadastroImagem.files[0];
 
-    if (!nome || !categoria || !Number.isFinite(preco) || preco <= 0 || !arquivo) {
+    if (
+        !nome ||
+        !Number.isInteger(categoriaId) ||
+        categoriaId <= 0 ||
+        !Number.isFinite(preco) ||
+        preco <= 0 ||
+        !arquivo
+    ) {
         alert("Preencha todos os campos corretamente.");
         return;
     }
@@ -665,46 +736,105 @@ formularioCadastroProduto?.addEventListener("submit", async function(event) {
         return;
     }
 
-    const leitor = new FileReader();
+    try {
+        // Criar nome exclusivo para a imagem
+        const extensao = arquivo.name.split(".").pop().toLowerCase();
+        const nomeImagem = `${Date.now()}-${Math.random().toString(36).slice(2)}.${extensao}`;
+        const caminhoImagem = `produtos/${nomeImagem}`;
 
-    leitor.onload = async function(event) {
-        try {
-                const resposta = await apiFetch(`${API_URL}/api/produtos`, {       
-             method: "POST",
-                headers: {
-                    "Content-Type": "application/json"
-                },
-                body: JSON.stringify({
-                    nome,
-                    categoria,
-                    preco,
-                    imagem: event.target.result
-                })
+        // Enviar imagem para o Storage
+        const { error: erroUpload } = await window.supabaseClient
+            .storage
+            .from("produtos")
+            .upload(caminhoImagem, arquivo, {
+                contentType: arquivo.type,
+                upsert: false
             });
 
-            const resultado = await resposta.json();
+        if (erroUpload) throw erroUpload;
 
-            if (!resposta.ok) {
-                throw new Error(resultado.mensagem || "Erro ao cadastrar produto.");
-            }
+        // Obter endereço público da imagem
+        const { data: imagemPublica } = window.supabaseClient
+            .storage
+            .from("produtos")
+            .getPublicUrl(caminhoImagem);
 
-            formularioCadastroProduto.reset();
-            previewCadastroImagem.innerHTML = "";
+        // Cadastrar produto na tabela
+        const { error: erroCadastro } = await window.supabaseClient
+            .from("produtos")
+            .insert({
+                nome: nome,
+                categoria_id: categoriaId,
+                preco: preco,
+                imagem_url: imagemPublica.publicUrl,
+                estoque: 0,
+                ativo: true
+            });
 
-            await carregarEstoque();
-            await carregarProdutosRetirada();
-            await carregarProdutosEntrada();
+        if (erroCadastro) throw erroCadastro;
 
-            alert("Produto cadastrado no banco de dados com sucesso! 💗");
+        formularioCadastroProduto.reset();
+        previewCadastroImagem.innerHTML = "";
 
-        } catch (erro) {
-            console.error("Erro ao cadastrar produto:", erro);
-            alert(erro.message);
-        }
-    };
+        await carregarEstoque();
+        await carregarProdutosRetirada();
+        await carregarProdutosEntrada();
+        await carregarHistorico();
 
-    leitor.readAsDataURL(arquivo);
+        alert("Produto cadastrado com sucesso no Supabase! 💗");
+
+    } catch (erro) {
+        console.error("Erro ao cadastrar produto:", erro);
+        alert("Não foi possível cadastrar o produto: " + erro.message);
+    }
 });
+
+
+// =====================================
+// CARREGAR CATEGORIAS DO SUPABASE
+// =====================================
+
+async function carregarCategorias() {
+    const seletor = document.getElementById(
+        "cadastro-produto-categoria"
+    );
+
+    if (!seletor) return;
+
+    seletor.innerHTML =
+        '<option value="">Carregando categorias...</option>';
+
+    try {
+        const { data, error } = await window.supabaseClient
+            .from("categorias")
+            .select("id, nome")
+            .eq("ativo", true)
+            .order("nome");
+
+        if (error) throw error;
+
+        seletor.innerHTML =
+            '<option value="">Selecione uma categoria</option>';
+
+        data.forEach(categoria => {
+            const opcao = document.createElement("option");
+            opcao.value = categoria.id;
+            opcao.textContent = categoria.nome;
+            seletor.appendChild(opcao);
+        });
+
+    } catch (erro) {
+        console.error("Erro ao carregar categorias:", erro);
+
+        seletor.innerHTML =
+            '<option value="">Erro ao carregar categorias</option>';
+
+        alert("Não foi possível carregar as categorias.");
+    }
+}
+
+// Carregar categorias ao abrir o painel
+carregarCategorias();
 
 
 
