@@ -38,7 +38,6 @@ function mostrarPainel() {
     telaLogin.style.display = "none";
     painelAdmin.style.display = "block";
 }
-
 async function entrarNoPainel(usuario) {
     const perfil = await obterPerfilAdmin(usuario.id);
 
@@ -48,6 +47,12 @@ async function entrarNoPainel(usuario) {
     );
 
     mostrarPainel();
+
+    // Carregar informações automaticamente ao entrar
+    await carregarEstoque();
+    await carregarProdutosRetirada();
+    await carregarProdutosEntrada();
+    await carregarHistorico();
 }
 
 formularioLogin.addEventListener("submit", async function(event) {
