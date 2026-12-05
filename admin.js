@@ -224,6 +224,53 @@ async function excluirProduto(id, nome) {
     }
 }
 
+// =====================================
+// EDITAR PRODUTO
+// =====================================
+
+async function editarProduto(id) {
+    try {
+        const { data: produto, error } = await window.supabaseClient
+            .from("produtos")
+            .select("id, nome, categoria_id, preco, imagem_url")
+            .eq("id", id)
+            .single();
+
+        if (error) throw error;
+
+        document.getElementById("cadastro-produto-nome").value =
+            produto.nome;
+
+        document.getElementById("cadastro-produto-categoria").value =
+            produto.categoria_id;
+
+        document.getElementById("cadastro-produto-preco").value =
+            produto.preco;
+
+        document.getElementById("cadastro-preview-imagem").innerHTML =
+            produto.imagem_url
+                ? `<img src="${produto.imagem_url}" alt="Foto atual do produto"
+                    style="width:130px;height:130px;object-fit:cover;border-radius:12px;">`
+                : "";
+
+                produtoEmEdicao = produto.id;
+
+document.getElementById("form-cadastro-produto")
+    .querySelector('button[type="submit"]')
+    .textContent = "Salvar alterações";
+
+        alert("Dados carregados! Agora você pode editar o produto.");
+
+        document.getElementById("form-cadastro-produto")
+            .scrollIntoView({ behavior: "smooth", block: "center" });
+
+    } catch (erro) {
+        console.error("Erro ao carregar produto:", erro);
+        alert("Não foi possível carregar o produto: " + erro.message);
+    }
+}
+
+window.editarProduto = editarProduto;
 
 async function carregarEstoque() {
     const lista = document.getElementById("lista-estoque");
@@ -690,6 +737,7 @@ async function carregarHistorico() {
 const formularioCadastroProduto = document.getElementById(
     "form-cadastro-produto"
 );
+let produtoEmEdicao = null;
 
 const campoCadastroImagem = document.getElementById(
     "cadastro-produto-imagem"
@@ -753,30 +801,26 @@ formularioCadastroProduto?.addEventListener("submit", async function(event) {
 
     const arquivo = campoCadastroImagem.files[0];
 
-    if (
-        !nome ||
-        !Number.isInteger(categoriaId) ||
-        categoriaId <= 0 ||
-        !Number.isFinite(preco) ||
-        preco <= 0 ||
-        !arquivo
-    ) {
-        alert("Preencha todos os campos corretamente.");
-        return;
-    }
+   if (
+    !nome ||
+    !Number.isInteger(categoriaId) ||
+    categoriaId <= 0 ||
+    !Number.isFinite(preco) ||
+    preco <= 0 ||
+    (!arquivo && !produtoEmEdicao)
+) {
+    alert("Preencha todos os campos corretamente.");
+    return;
+}
+try {
+    let imagemUrl = null;
 
-    if (arquivo.size > 2 * 1024 * 1024) {
-        alert("A imagem deve ter no máximo 2 MB.");
-        return;
-    }
-
-    try {
-        // Criar nome exclusivo para a imagem
+    // Enviar nova imagem somente se uma imagem foi selecionada
+    if (arquivo) {
         const extensao = arquivo.name.split(".").pop().toLowerCase();
         const nomeImagem = `${Date.now()}-${Math.random().toString(36).slice(2)}.${extensao}`;
         const caminhoImagem = `produtos/${nomeImagem}`;
 
-        // Enviar imagem para o Storage
         const { error: erroUpload } = await window.supabaseClient
             .storage
             .from("produtos")
@@ -784,6 +828,68 @@ formularioCadastroProduto?.addEventListener("submit", async function(event) {
                 contentType: arquivo.type,
                 upsert: false
             });
+
+        if (erroUpload) throw erroUpload;
+
+        const { data: imagemPublica } = window.supabaseClient
+            .storage
+            .from("produtos")
+            .getPublicUrl(caminhoImagem);
+
+        imagemUrl = imagemPublica.publicUrl;
+    }
+
+    if (produtoEmEdicao) {
+        // Atualizar produto existente
+        const dadosAtualizados = {
+            nome: nome,
+            categoria_id: categoriaId,
+            preco: preco
+        };
+
+        if (imagemUrl) {
+            dadosAtualizados.imagem_url = imagemUrl;
+        }
+
+        const { error } = await window.supabaseClient
+            .from("produtos")
+            .update(dadosAtualizados)
+            .eq("id", produtoEmEdicao);
+
+        if (error) throw error;
+
+        alert("Produto atualizado com sucesso! 💗");
+
+    } else {
+        // Cadastrar produto novo
+        const { error } = await window.supabaseClient
+            .from("produtos")
+            .insert({
+                nome: nome,
+                categoria_id: categoriaId,
+                preco: preco,
+                imagem_url: imagemUrl,
+                estoque: 0,
+                ativo: true
+            });
+
+        if (error) throw error;
+
+        alert("Produto cadastrado com sucesso no Supabase! 💗");
+    }
+
+    formularioCadastroProduto.reset();
+    previewCadastroImagem.innerHTML = "";
+    produtoEmEdicao = null;
+
+    formularioCadastroProduto.querySelector(
+        'button[type="submit"]'
+    ).textContent = "Cadastrar produto";
+
+    await carregarEstoque();
+    await carregarProdutosRetirada();
+    await carregarProdutosEntrada();
+    await carregarHistorico();
 
         if (erroUpload) throw erroUpload;
 
