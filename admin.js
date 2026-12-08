@@ -233,6 +233,7 @@ async function excluirProduto(id, nome) {
 // EDITAR PRODUTO
 // =====================================
 
+
 async function editarProduto(id) {
     try {
         const { data: produto, error } = await window.supabaseClient
@@ -243,6 +244,15 @@ async function editarProduto(id) {
 
         if (error) throw error;
 
+        const { data: imagens, error: erroImagens } =
+            await window.supabaseClient
+                .from("imagens_produtos")
+                .select("id, imagem_url, ordem")
+                .eq("produto_id", id)
+                .order("ordem", { ascending: true });
+
+        if (erroImagens) throw erroImagens;
+
         document.getElementById("cadastro-produto-nome").value =
             produto.nome;
 
@@ -252,28 +262,43 @@ async function editarProduto(id) {
         document.getElementById("cadastro-produto-preco").value =
             produto.preco;
 
-        document.getElementById("cadastro-preview-imagem").innerHTML =
-            produto.imagem_url
-                ? `<img src="${produto.imagem_url}" alt="Foto atual do produto"
-                    style="width:130px;height:130px;object-fit:cover;border-radius:12px;">`
-                : "";
+        produtoEmEdicao = produto.id;
+        imagemPrincipalEdicao = produto.imagem_url;
 
-                produtoEmEdicao = produto.id;
+        imagensAtuaisEdicao = imagens || [];
 
-document.getElementById("form-cadastro-produto")
-    .querySelector('button[type="submit"]')
-    .textContent = "Salvar alterações";
+        // Compatibilidade com produtos antigos
+        if (imagensAtuaisEdicao.length === 0 && produto.imagem_url) {
+            imagensAtuaisEdicao = [{
+                id: null,
+                imagem_url: produto.imagem_url,
+                ordem: 0,
+                legado: true
+            }];
+        }
+
+        mostrarGaleriaCadastro();
+
+        document.getElementById("form-cadastro-produto")
+            .querySelector('button[type="submit"]')
+            .textContent = "Salvar alterações";
 
         alert("Dados carregados! Agora você pode editar o produto.");
 
         document.getElementById("form-cadastro-produto")
-            .scrollIntoView({ behavior: "smooth", block: "center" });
+            .scrollIntoView({
+                behavior: "smooth",
+                block: "center"
+            });
 
     } catch (erro) {
         console.error("Erro ao carregar produto:", erro);
         alert("Não foi possível carregar o produto: " + erro.message);
     }
 }
+
+window.editarProduto = editarProduto;
+
 
 window.editarProduto = editarProduto;
 
@@ -751,10 +776,17 @@ async function carregarHistorico() {
 // CADASTRAR PRODUTOS NO PAINEL ADMIN
 // =====================================
 
+// =====================================
+// CADASTRO DE PRODUTOS COM VÁRIAS FOTOS
+// =====================================
+
 const formularioCadastroProduto = document.getElementById(
     "form-cadastro-produto"
 );
+
 let produtoEmEdicao = null;
+let imagemPrincipalEdicao = null;
+let imagensAtuaisEdicao = [];
 
 const campoCadastroImagem = document.getElementById(
     "cadastro-produto-imagem"
@@ -764,44 +796,206 @@ const previewCadastroImagem = document.getElementById(
     "cadastro-preview-imagem"
 );
 
-// Mostrar prévia da imagem
-campoCadastroImagem?.addEventListener("change", function() {
-    const arquivo = this.files[0];
-
-    if (!arquivo) {
-        previewCadastroImagem.innerHTML = "";
-        return;
-    }
-
-    if (arquivo.size > 2 * 1024 * 1024) {
-        alert("A imagem deve ter no máximo 2 MB.");
-        this.value = "";
-        previewCadastroImagem.innerHTML = "";
-        return;
-    }
-
-    const leitor = new FileReader();
-
-    leitor.onload = function(event) {
-        previewCadastroImagem.innerHTML = `
-            <img
-                src="${event.target.result}"
-                alt="Prévia do produto"
-                style="width:130px; height:130px; object-fit:cover; border-radius:12px;"
-            >
-        `;
-    };
-
-    leitor.readAsDataURL(arquivo);
-});
-
-
+let urlsPreviewCadastro = [];
 
 // =====================================
-// CADASTRAR PRODUTOS NO SUPABASE
+// MOSTRAR GALERIA NO ADMIN
+// =====================================
+
+function mostrarGaleriaCadastro() {
+
+    urlsPreviewCadastro.forEach(url => URL.revokeObjectURL(url));
+    urlsPreviewCadastro = [];
+
+    const fotosNovas = Array.from(campoCadastroImagem.files || []);
+
+    const fotosAtuais = imagensAtuaisEdicao.map(imagem => `
+        <div class="item-preview-foto">
+            <img src="${imagem.imagem_url}"
+                 alt="Foto do produto">
+
+            <small>Foto cadastrada</small>
+
+            ${imagem.id ? `
+                <button type="button"
+                    onclick="removerImagemProduto(${imagem.id})">
+                    Excluir foto
+                </button>
+            ` : ""}
+        </div>
+    `).join("");
+
+    const novasFotos = fotosNovas.map(arquivo => {
+        const url = URL.createObjectURL(arquivo);
+        urlsPreviewCadastro.push(url);
+
+        return `
+            <div class="item-preview-foto">
+                <img src="${url}" alt="Nova foto">
+                <small>Nova foto</small>
+            </div>
+        `;
+    }).join("");
+
+    previewCadastroImagem.innerHTML = `
+        <div class="galeria-preview">
+            ${fotosAtuais}
+            ${novasFotos}
+        </div>
+    `;
+}
+
+// =====================================
+// SELECIONAR VÁRIAS FOTOS
+// =====================================
+
+campoCadastroImagem?.addEventListener("change", function() {
+
+    const arquivos = Array.from(this.files || []);
+
+    const arquivoInvalido = arquivos.find(arquivo =>
+        !arquivo.type.startsWith("image/") ||
+        arquivo.size > 2 * 1024 * 1024
+    );
+
+    if (arquivoInvalido) {
+        alert("Todas as imagens devem ser válidas e ter no máximo 2 MB cada.");
+
+        this.value = "";
+        mostrarGaleriaCadastro();
+        return;
+    }
+
+    mostrarGaleriaCadastro();
+});
+
+// =====================================
+// EXCLUIR FOTO INDIVIDUAL
+// =====================================
+
+window.removerImagemProduto = async function(id) {
+
+    if (!confirm("Deseja excluir esta foto do produto?")) {
+        return;
+    }
+
+    try {
+        const imagem = imagensAtuaisEdicao.find(
+            item => String(item.id) === String(id)
+        );
+
+        if (!imagem) return;
+
+        const { error } = await window.supabaseClient
+            .from("imagens_produtos")
+            .delete()
+            .eq("id", id);
+
+        if (error) throw error;
+
+        imagensAtuaisEdicao = imagensAtuaisEdicao.filter(
+            item => String(item.id) !== String(id)
+        );
+
+        const novaImagemPrincipal =
+            imagensAtuaisEdicao[0]?.imagem_url || null;
+
+        if (imagemPrincipalEdicao === imagem.imagem_url) {
+
+            const { error: erroAtualizacao } =
+                await window.supabaseClient
+                    .from("produtos")
+                    .update({
+                        imagem_url: novaImagemPrincipal
+                    })
+                    .eq("id", produtoEmEdicao);
+
+            if (erroAtualizacao) throw erroAtualizacao;
+
+            imagemPrincipalEdicao = novaImagemPrincipal;
+        }
+
+        // Tentar excluir o arquivo do Storage também
+        const marcador = "/storage/v1/object/public/produtos/";
+        const posicao = imagem.imagem_url.indexOf(marcador);
+
+        if (posicao !== -1) {
+            const caminho = decodeURIComponent(
+                imagem.imagem_url.substring(
+                    posicao + marcador.length
+                )
+            );
+
+            const { error: erroStorage } =
+                await window.supabaseClient
+                    .storage
+                    .from("produtos")
+                    .remove([caminho]);
+
+            if (erroStorage) {
+                console.warn(
+                    "Foto removida da galeria, mas não do Storage:",
+                    erroStorage.message
+                );
+            }
+        }
+
+        mostrarGaleriaCadastro();
+
+        alert("Foto excluída da galeria!");
+
+    } catch (erro) {
+        console.error("Erro ao excluir foto:", erro);
+        alert("Não foi possível excluir a foto: " + erro.message);
+    }
+};
+
+// =====================================
+// ENVIAR VÁRIAS FOTOS AO STORAGE
+// =====================================
+
+async function enviarFotosProduto(arquivos) {
+
+    const fotosEnviadas = [];
+
+    for (const arquivo of arquivos) {
+
+        const extensao = arquivo.name.split(".").pop()
+            .toLowerCase()
+            .replace(/[^a-z0-9]/g, "") || "jpg";
+
+        const nomeImagem =
+            `${Date.now()}-${Math.random().toString(36).slice(2)}.${extensao}`;
+
+        const caminhoImagem = `produtos/${nomeImagem}`;
+
+        const { error } = await window.supabaseClient
+            .storage
+            .from("produtos")
+            .upload(caminhoImagem, arquivo, {
+                contentType: arquivo.type,
+                upsert: false
+            });
+
+        if (error) throw error;
+
+        const { data } = window.supabaseClient
+            .storage
+            .from("produtos")
+            .getPublicUrl(caminhoImagem);
+
+        fotosEnviadas.push(data.publicUrl);
+    }
+
+    return fotosEnviadas;
+}
+
+// =====================================
+// CADASTRAR OU EDITAR PRODUTO
 // =====================================
 
 formularioCadastroProduto?.addEventListener("submit", async function(event) {
+
     event.preventDefault();
 
     const nome = document.getElementById(
@@ -816,99 +1010,132 @@ formularioCadastroProduto?.addEventListener("submit", async function(event) {
         "cadastro-produto-preco"
     ).value);
 
-    const arquivo = campoCadastroImagem.files[0];
+    const arquivos = Array.from(campoCadastroImagem.files || []);
 
-   if (
-    !nome ||
-    !Number.isInteger(categoriaId) ||
-    categoriaId <= 0 ||
-    !Number.isFinite(preco) ||
-    preco <= 0 ||
-    (!arquivo && !produtoEmEdicao)
-) {
-    alert("Preencha todos os campos corretamente.");
-    return;
-}
-try {
-    let imagemUrl = null;
-
-    // Enviar nova imagem somente se uma imagem foi selecionada
-    if (arquivo) {
-        const extensao = arquivo.name.split(".").pop().toLowerCase();
-        const nomeImagem = `${Date.now()}-${Math.random().toString(36).slice(2)}.${extensao}`;
-        const caminhoImagem = `produtos/${nomeImagem}`;
-
-        const { error: erroUpload } = await window.supabaseClient
-            .storage
-            .from("produtos")
-            .upload(caminhoImagem, arquivo, {
-                contentType: arquivo.type,
-                upsert: false
-            });
-                    if (erroUpload) throw erroUpload;
-
-        const { data: imagemPublica } = window.supabaseClient
-            .storage
-            .from("produtos")
-            .getPublicUrl(caminhoImagem);
-
-        imagemUrl = imagemPublica.publicUrl;
+    if (
+        !nome ||
+        !Number.isInteger(categoriaId) ||
+        categoriaId <= 0 ||
+        !Number.isFinite(preco) ||
+        preco <= 0 ||
+        (!arquivos.length && !produtoEmEdicao)
+    ) {
+        alert("Preencha todos os campos corretamente e selecione pelo menos uma foto.");
+        return;
     }
 
-    if (produtoEmEdicao) {
-        const dadosAtualizados = {
-            nome,
-            categoria_id: categoriaId,
-            preco
-        };
+    const botao = formularioCadastroProduto.querySelector(
+        'button[type="submit"]'
+    );
 
-        if (imagemUrl) {
-            dadosAtualizados.imagem_url = imagemUrl;
-        }
+    botao.disabled = true;
+    botao.textContent = "Salvando produto...";
 
-        const { error } = await window.supabaseClient
-            .from("produtos")
-            .update(dadosAtualizados)
-            .eq("id", produtoEmEdicao);
+    try {
 
-        if (error) throw error;
+        // Enviar fotos selecionadas
+        const fotosEnviadas = await enviarFotosProduto(arquivos);
 
-        alert("Produto atualizado com sucesso! 💗");
+        let produtoId = produtoEmEdicao;
 
-    } else {
-        const { error } = await window.supabaseClient
-            .from("produtos")
-            .insert({
+        if (produtoEmEdicao) {
+
+            const dadosAtualizados = {
                 nome,
                 categoria_id: categoriaId,
-                preco,
-                imagem_url: imagemUrl,
-                estoque: 0,
-                ativo: true
-            });
+                preco
+            };
 
-        if (error) throw error;
+            // Preservar foto principal antiga
+            if (!imagemPrincipalEdicao && fotosEnviadas.length) {
+                dadosAtualizados.imagem_url = fotosEnviadas[0];
+            }
 
-        alert("Produto cadastrado com sucesso! 💗");
+            const { error } = await window.supabaseClient
+                .from("produtos")
+                .update(dadosAtualizados)
+                .eq("id", produtoEmEdicao);
+
+            if (error) throw error;
+
+        } else {
+
+            const { data, error } = await window.supabaseClient
+                .from("produtos")
+                .insert({
+                    nome,
+                    categoria_id: categoriaId,
+                    preco,
+                    imagem_url: fotosEnviadas[0] || null,
+                    estoque: 0,
+                    ativo: true
+                })
+                .select("id")
+                .single();
+
+            if (error) throw error;
+
+            produtoId = data.id;
+        }
+
+        // Salvar todas as fotos na tabela imagens_produtos
+        if (fotosEnviadas.length) {
+
+            const inicioOrdem = imagensAtuaisEdicao.length;
+
+            const registros = fotosEnviadas.map((url, indice) => ({
+                produto_id: produtoId,
+                imagem_url: url,
+                ordem: inicioOrdem + indice
+            }));
+
+            const { error } = await window.supabaseClient
+                .from("imagens_produtos")
+                .insert(registros);
+
+            if (error) throw error;
+        }
+
+        alert(
+            produtoEmEdicao
+                ? "Produto atualizado com sucesso! 💗"
+                : "Produto cadastrado com sucesso! 💗"
+        );
+
+        formularioCadastroProduto.reset();
+
+        urlsPreviewCadastro.forEach(url => URL.revokeObjectURL(url));
+        urlsPreviewCadastro = [];
+
+        previewCadastroImagem.innerHTML = "";
+
+        produtoEmEdicao = null;
+        imagemPrincipalEdicao = null;
+        imagensAtuaisEdicao = [];
+
+        botao.textContent = "Cadastrar produto";
+
+        await carregarEstoque();
+        await carregarProdutosRetirada();
+        await carregarProdutosEntrada();
+        await carregarHistorico();
+
+    } catch (erro) {
+
+        console.error("Erro ao salvar produto:", erro);
+
+        alert("Não foi possível salvar o produto: " + erro.message);
+
+    } finally {
+
+        botao.disabled = false;
+
+        if (produtoEmEdicao) {
+            botao.textContent = "Salvar alterações";
+        } else {
+            botao.textContent = "Cadastrar produto";
+        }
     }
-
-    formularioCadastroProduto.reset();
-    previewCadastroImagem.innerHTML = "";
-    produtoEmEdicao = null;
-
-    formularioCadastroProduto
-        .querySelector('button[type="submit"]')
-        .textContent = "Cadastrar produto";
-
-    await carregarEstoque();
-    await carregarProdutosRetirada();
-    await carregarProdutosEntrada();
-    await carregarHistorico();
-
-} catch (erro) {
-    console.error("Erro ao salvar produto:", erro);
-    alert("Não foi possível salvar o produto: " + erro.message);
-}
 });
 
 // =====================================

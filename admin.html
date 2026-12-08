@@ -143,8 +143,24 @@
 
             <div class="campo-admin">
                 <label for="cadastro-produto-imagem">Foto do produto</label>
-                <input type="file" id="cadastro-produto-imagem"
-                    accept="image/*">
+
+<div class="campo-admin campo-largo">
+    <label for="cadastro-produto-imagem">
+        Fotos do produto
+    </label>
+
+    <input
+        type="file"
+        id="cadastro-produto-imagem"
+        accept="image/*"
+        multiple
+    >
+
+    <small>Selecione várias fotos do mesmo produto.</small>
+</div>
+
+<div id="cadastro-preview-imagem" class="galeria-preview"></div>
+
             </div>
 
         </div>
