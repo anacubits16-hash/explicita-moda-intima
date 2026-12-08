@@ -1,7 +1,7 @@
+
 /* =========================================
    EXPLICITA MODA ÍNTIMA
-   VITRINE + CARRINHO COM SUPABASE
-   Substitui a leitura antiga via localhost:3000.
+   VITRINE + GALERIA + CARRINHO SUPABASE
 ========================================= */
 
 const WHATSAPP_LOJA = "558199321665";
@@ -9,6 +9,7 @@ const FALLBACK_IMAGEM = "imagens/sem-foto.png";
 
 const supabaseLoja = window.supabaseClient;
 
+// ELEMENTOS DA PÁGINA
 const listaProdutos = document.getElementById("lista-produtos");
 const pesquisa = document.getElementById("pesquisa-produtos");
 const botaoAbrirCarrinho = document.getElementById("abrir-carrinho");
@@ -21,6 +22,10 @@ const botaoFinalizarCompra = document.getElementById("finalizar-compra");
 
 let produtos = [];
 let carrinho = [];
+
+// =========================================
+// FUNÇÕES AUXILIARES
+// =========================================
 
 function escaparHTML(valor) {
     return String(valor ?? "").replace(/[&<>"']/g, caractere => ({
@@ -41,25 +46,42 @@ function formatarPreco(valor) {
 
 function carregarIdsCarrinho() {
     try {
-        const dados = JSON.parse(localStorage.getItem("explicita-carrinho") || "[]");
+        const dados = JSON.parse(
+            localStorage.getItem("explicita-carrinho") || "[]"
+        );
+
         if (!Array.isArray(dados)) return [];
-        // Compatibilidade com a versão antiga, que armazenava objetos inteiros.
-        return dados.map(item => typeof item === "object" && item !== null ? item.id : item)
+
+        return dados
+            .map(item =>
+                typeof item === "object" && item !== null
+                    ? item.id
+                    : item
+            )
             .filter(id => id !== null && id !== undefined)
             .map(String);
+
     } catch (erro) {
-        console.warn("Carrinho salvo inválido; iniciando carrinho vazio.", erro);
+        console.warn("Carrinho salvo inválido:", erro);
         return [];
     }
 }
 
 function salvarCarrinho() {
-    localStorage.setItem("explicita-carrinho", JSON.stringify(
-        carrinho.map(produto => String(produto.id))
-    ));
+    localStorage.setItem(
+        "explicita-carrinho",
+        JSON.stringify(carrinho.map(produto => String(produto.id)))
+    );
 }
 
-const nomeArquivo = window.location.pathname.split("/").pop().toLowerCase();
+// =========================================
+// CATEGORIAS DAS PÁGINAS
+// =========================================
+
+const nomeArquivo = window.location.pathname
+    .split("/")
+    .pop()
+    .toLowerCase();
 
 const paginasCategorias = {
     "lingerie.html": ["Lingerie"],
@@ -70,27 +92,59 @@ const paginasCategorias = {
     "meias.html": ["Meias"],
     "camisolas.html": ["Camisolas"],
     "baby-doll.html": ["Baby-doll"],
-    "acessorios.html": ["Brincos", "Colares", "Pulseiras", "Outros acessórios"],
+    "acessorios.html": [
+        "Brincos",
+        "Colares",
+        "Pulseiras",
+        "Outros acessórios"
+    ],
     "maquiagem.html": ["Maquiagem"],
     "skincare.html": ["Skin Care"]
 };
 
 const categoriasDaPagina = paginasCategorias[nomeArquivo] || null;
 
+// =========================================
+// CARREGAR PRODUTOS E FOTOS DO SUPABASE
+// =========================================
+
 async function carregarProdutosBanco() {
+
     if (!supabaseLoja) {
-        throw new Error("Conexão com Supabase não encontrada. Confira supabase-config.js e a ordem dos scripts no HTML.");
+        throw new Error(
+            "Conexão com Supabase não encontrada. Confira supabase-config.js."
+        );
     }
 
     const [resProdutos, resCategorias, resImagens] = await Promise.all([
-        supabaseLoja.from("produtos")
-            .select("id, categoria_id, nome, descricao, preco, preco_promocional, imagem_url, tamanho, cor, estoque, ativo, destaque, criado_em")
+
+        supabaseLoja
+            .from("produtos")
+            .select(`
+                id,
+                categoria_id,
+                nome,
+                descricao,
+                preco,
+                preco_promocional,
+                imagem_url,
+                tamanho,
+                cor,
+                estoque,
+                ativo,
+                destaque,
+                criado_em
+            `)
             .eq("ativo", true)
             .order("criado_em", { ascending: false }),
-        supabaseLoja.from("categorias")
+
+        supabaseLoja
+            .from("categorias")
             .select("id, nome, slug")
             .eq("ativo", true),
-        supabaseLoja.from("imagens_produtos")
+
+        supabaseLoja
+            .from("imagens_produtos")
             .select("id, produto_id, imagem_url, ordem")
             .order("ordem", { ascending: true })
     ]);
@@ -98,62 +152,128 @@ async function carregarProdutosBanco() {
     if (resProdutos.error) throw resProdutos.error;
     if (resCategorias.error) throw resCategorias.error;
 
-    // As fotos extras são complementares; se a tabela de imagens falhar,
-    // a vitrine ainda usa produtos.imagem_url.
+    // Fotos extras são opcionais.
+    const imagens = resImagens.error
+        ? []
+        : (resImagens.data || []);
+
     if (resImagens.error) {
-        console.warn("Não foi possível carregar imagens extras:", resImagens.error.message);
-    }
-
-    const mapaCategorias = new Map(
-        (resCategorias.data || []).map(categoria => [String(categoria.id), categoria.nome])
-    );
-
-    const imagens = resImagens.data || [];
-    const primeiraImagemPorProduto = new Map();
-    for (const imagem of imagens) {
-        const chave = String(imagem.produto_id);
-        if (!primeiraImagemPorProduto.has(chave) && imagem.imagem_url) {
-            primeiraImagemPorProduto.set(chave, imagem.imagem_url);
-        }
-    }
-
-    produtos = (resProdutos.data || []).map(produto => {
-        const precoNormal = Number(produto.preco || 0);
-        const precoPromocional = Number(produto.preco_promocional || 0);
-        const temPromocao = precoPromocional > 0 && precoPromocional < precoNormal;
-
-        return {
-            ...produto,
-            id: String(produto.id),
-            categoria: mapaCategorias.get(String(produto.categoria_id)) || "",
-            imagem: primeiraImagemPorProduto.get(String(produto.id)) || produto.imagem_url || FALLBACK_IMAGEM,
-            preco_original: precoNormal,
-            preco: temPromocao ? precoPromocional : precoNormal
-        };
-    });
-
-    // Reidrata o carrinho com os dados atualizados do banco e remove itens
-    // que foram desativados ou excluídos desde a última visita.
-    const idsSalvos = carregarIdsCarrinho();
-    carrinho = idsSalvos
-        .map(id => produtos.find(produto => String(produto.id) === id))
-        .filter(Boolean);
-    salvarCarrinho();
-}
-
-function mostrarProdutos() {
-    if (!listaProdutos) return;
-
-    const termo = pesquisa ? pesquisa.value.toLowerCase().trim() : "";
-    let produtosDaPagina = produtos;
-
-    if (categoriasDaPagina) {
-        const categoriasNormalizadas = categoriasDaPagina.map(item => item.trim().toLowerCase());
-        produtosDaPagina = produtos.filter(produto =>
-            categoriasNormalizadas.includes(String(produto.categoria || "").trim().toLowerCase())
+        console.warn(
+            "Não foi possível carregar fotos extras:",
+            resImagens.error
         );
     }
 
+    // Relaciona ID da categoria com o nome.
+    const mapaCategorias = new Map(
+        (resCategorias.data || []).map(categoria => [
+            String(categoria.id),
+            categoria.nome
+        ])
+    );
+
+    // Agrupa as fotos extras por produto.
+    const imagensPorProduto = new Map();
+
+    for (const imagem of imagens) {
+
+        const chave = String(imagem.produto_id);
+
+        if (!imagensPorProduto.has(chave)) {
+            imagensPorProduto.set(chave, []);
+        }
+
+        if (imagem.imagem_url) {
+            imagensPorProduto.get(chave).push(imagem.imagem_url);
+        }
+    }
+
+    // Organiza os produtos.
+    produtos = (resProdutos.data || []).map(produto => {
+
+        const fotosExtras =
+            imagensPorProduto.get(String(produto.id)) || [];
+
+        const todasAsFotos = [
+            produto.imagem_url,
+            ...fotosExtras
+        ].filter(Boolean);
+
+        // Remove fotos duplicadas.
+        const fotos = [...new Set(todasAsFotos)];
+
+        const precoNormal = Number(produto.preco || 0);
+        const precoPromocional = Number(produto.preco_promocional || 0);
+
+        const temPromocao =
+            precoPromocional > 0 &&
+            precoPromocional < precoNormal;
+
+        return {
+            ...produto,
+
+            id: String(produto.id),
+
+            categoria:
+                mapaCategorias.get(String(produto.categoria_id)) || "",
+
+            fotos: fotos.length
+                ? fotos
+                : [FALLBACK_IMAGEM],
+
+            imagem: fotos[0] || FALLBACK_IMAGEM,
+
+            preco_original: precoNormal,
+
+            preco: temPromocao
+                ? precoPromocional
+                : precoNormal
+        };
+    });
+
+    // Recupera carrinho salvo anteriormente.
+    const idsSalvos = carregarIdsCarrinho();
+
+    carrinho = idsSalvos
+        .map(id =>
+            produtos.find(produto => String(produto.id) === id)
+        )
+        .filter(Boolean);
+
+    salvarCarrinho();
+
+    console.log("Produtos carregados:", produtos.length);
+}
+
+// =========================================
+// MOSTRAR PRODUTOS NA VITRINE
+// =========================================
+
+function mostrarProdutos() {
+
+    if (!listaProdutos) return;
+
+    const termo = pesquisa
+        ? pesquisa.value.toLowerCase().trim()
+        : "";
+
+    let produtosDaPagina = produtos;
+
+    // Filtro de categoria da página.
+    if (categoriasDaPagina) {
+
+        const categoriasNormalizadas = categoriasDaPagina.map(
+            item => item.trim().toLowerCase()
+        );
+
+        produtosDaPagina = produtos.filter(produto =>
+            categoriasNormalizadas.includes(
+                String(produto.categoria || "").trim().toLowerCase()
+            )
+        );
+    }
+
+    // Pesquisa por nome ou categoria.
     const filtrados = produtosDaPagina.filter(produto =>
         String(produto.nome || "").toLowerCase().includes(termo) ||
         String(produto.categoria || "").toLowerCase().includes(termo)
@@ -165,131 +285,344 @@ function mostrarProdutos() {
     }
 
     listaProdutos.innerHTML = filtrados.map(produto => {
+
         const estoque = Number(produto.estoque) || 0;
-        const quantidadeNoCarrinho = carrinho.filter(item => String(item.id) === String(produto.id)).length;
+
+        const quantidadeNoCarrinho = carrinho.filter(
+            item => String(item.id) === String(produto.id)
+        ).length;
+
         const indisponivel = estoque <= quantidadeNoCarrinho;
-        const imagem = escaparHTML(produto.imagem || FALLBACK_IMAGEM);
+
         const nome = escaparHTML(produto.nome);
         const categoria = escaparHTML(produto.categoria);
+
+        const fotos = produto.fotos || [
+            produto.imagem || FALLBACK_IMAGEM
+        ];
+
+        const imagem = escaparHTML(
+            fotos[0] || FALLBACK_IMAGEM
+        );
+
         const preco = formatarPreco(produto.preco);
-        const precoAntigo = produto.preco < produto.preco_original
-            ? `<p class="product-old-price"><s>${formatarPreco(produto.preco_original)}</s></p>`
+
+        const precoAntigo =
+            produto.preco < produto.preco_original
+                ? `<p class="product-old-price">
+                    <s>${formatarPreco(produto.preco_original)}</s>
+                   </p>`
+                : "";
+
+        // Miniaturas das fotos adicionais.
+        const miniaturas = fotos.length > 1
+            ? `
+                <div class="galeria-miniaturas">
+                    ${fotos.map((foto, indice) => `
+                        <button
+                            type="button"
+                            class="miniatura-produto ${indice === 0 ? "ativa" : ""}"
+                            data-foto="${escaparHTML(foto)}"
+                            data-produto="${escaparHTML(produto.id)}"
+                            aria-label="Ver foto ${indice + 1}">
+
+                            <img
+                                src="${escaparHTML(foto)}"
+                                alt="Foto ${indice + 1} de ${nome}"
+                                onerror="this.style.display='none'">
+                        </button>
+                    `).join("")}
+                </div>
+            `
             : "";
 
         return `
             <article class="product-card">
-                <img src="${imagem}" alt="${nome}" loading="lazy"
-                     onerror="this.onerror=null;this.src='${FALLBACK_IMAGEM}'">
-                <div class="product-info">
-                    <span class="product-category">${categoria}</span>
-                    <h3>${nome}</h3>
-                    ${precoAntigo}
-                    <p class="product-price">${preco}</p>
-                    <p class="product-stock">${estoque > 0 ? `${estoque} unidades disponíveis` : "Produto indisponível"}</p>
-                    <button class="product-button" type="button" data-add="${escaparHTML(produto.id)}" ${indisponivel ? "disabled" : ""}>
-                        ${indisponivel ? "Indisponível" : "Adicionar ao carrinho"}
-                    </button>
+
+                <div class="produto-galeria">
+
+                    <img
+                        class="imagem-principal-produto"
+                        src="${imagem}"
+                        alt="${nome}"
+                        loading="lazy"
+                        onerror="this.onerror=null;this.src='${FALLBACK_IMAGEM}'">
+
+                    ${miniaturas}
+
                 </div>
+
+                <div class="product-info">
+
+                    <span class="product-category">
+                        ${categoria}
+                    </span>
+
+                    <h3>${nome}</h3>
+
+                    ${precoAntigo}
+
+                    <p class="product-price">
+                        ${preco}
+                    </p>
+
+                    <p class="product-stock">
+                        ${estoque > 0
+                            ? `${estoque} unidades disponíveis`
+                            : "Produto indisponível"}
+                    </p>
+
+                    <button
+                        class="product-button"
+                        type="button"
+                        data-add="${escaparHTML(produto.id)}"
+                        ${indisponivel ? "disabled" : ""}>
+
+                        ${indisponivel
+                            ? "Indisponível"
+                            : "Adicionar ao carrinho"}
+
+                    </button>
+
+                </div>
+
             </article>
         `;
+
     }).join("");
 }
 
+// =========================================
+// TROCAR FOTO PRINCIPAL PELA MINIATURA
+// =========================================
+
+if (listaProdutos) {
+
+    listaProdutos.addEventListener("click", evento => {
+
+        const miniatura = evento.target.closest(".miniatura-produto");
+
+        if (miniatura) {
+
+            const produtoCard = miniatura.closest(".product-card");
+
+            const imagemPrincipal = produtoCard.querySelector(
+                ".imagem-principal-produto"
+            );
+
+            const novaFoto = miniatura.dataset.foto;
+
+            if (imagemPrincipal && novaFoto) {
+                imagemPrincipal.src = novaFoto;
+            }
+
+            produtoCard.querySelectorAll(".miniatura-produto")
+                .forEach(botao => botao.classList.remove("ativa"));
+
+            miniatura.classList.add("ativa");
+
+            return;
+        }
+
+        const botaoAdicionar = evento.target.closest("[data-add]");
+
+        if (botaoAdicionar) {
+            adicionarCarrinho(botaoAdicionar.dataset.add);
+        }
+    });
+}
+
+// =========================================
+// ATUALIZAR CARRINHO
+// =========================================
+
 function atualizarCarrinho() {
+
     salvarCarrinho();
 
     const quantidade = carrinho.length;
-    const total = carrinho.reduce((soma, produto) => soma + Number(produto.preco || 0), 0);
 
-    if (quantidadeCarrinho) quantidadeCarrinho.textContent = quantidade;
-    if (totalCarrinho) totalCarrinho.textContent = formatarPreco(total);
+    const total = carrinho.reduce(
+        (soma, produto) =>
+            soma + Number(produto.preco || 0),
+        0
+    );
+
+    if (quantidadeCarrinho) {
+        quantidadeCarrinho.textContent = quantidade;
+    }
+
+    if (totalCarrinho) {
+        totalCarrinho.textContent = formatarPreco(total);
+    }
 
     if (itensCarrinho) {
+
         if (carrinho.length === 0) {
-            itensCarrinho.innerHTML = "<p>Seu carrinho está vazio.</p>";
+
+            itensCarrinho.innerHTML =
+                "<p>Seu carrinho está vazio.</p>";
+
         } else {
-            itensCarrinho.innerHTML = carrinho.map((produto, indice) => `
-                <div class="cart-item">
-                    <div>
-                        <strong>${escaparHTML(produto.nome)}</strong>
-                        <p>${formatarPreco(produto.preco)}</p>
+
+            itensCarrinho.innerHTML = carrinho.map(
+                (produto, indice) => `
+                    <div class="cart-item">
+
+                        <div>
+                            <strong>
+                                ${escaparHTML(produto.nome)}
+                            </strong>
+
+                            <p>
+                                ${formatarPreco(produto.preco)}
+                            </p>
+                        </div>
+
+                        <button
+                            type="button"
+                            data-remove="${indice}">
+                            Remover
+                        </button>
+
                     </div>
-                    <button type="button" data-remove="${indice}">Remover</button>
-                </div>
-            `).join("");
+                `
+            ).join("");
         }
     }
 
     mostrarProdutos();
 }
 
+// =========================================
+// ADICIONAR PRODUTO AO CARRINHO
+// =========================================
+
 function adicionarCarrinho(id) {
-    const produto = produtos.find(item => String(item.id) === String(id));
+
+    const produto = produtos.find(
+        item => String(item.id) === String(id)
+    );
+
     if (!produto) return;
 
-    const quantidadeNoCarrinho = carrinho.filter(item => String(item.id) === String(id)).length;
+    const quantidadeNoCarrinho = carrinho.filter(
+        item => String(item.id) === String(id)
+    ).length;
+
     if (quantidadeNoCarrinho >= Number(produto.estoque || 0)) {
-        alert("Desculpe! Não temos mais unidades disponíveis desse produto.");
+        alert(
+            "Desculpe! Não temos mais unidades disponíveis desse produto."
+        );
         return;
     }
 
     carrinho.push(produto);
+
     atualizarCarrinho();
+
     alert(`${produto.nome} foi adicionado ao carrinho! 💗`);
 }
 
-if (pesquisa) pesquisa.addEventListener("input", mostrarProdutos);
+// =========================================
+// PESQUISA
+// =========================================
 
-if (listaProdutos) {
-    listaProdutos.addEventListener("click", evento => {
-        const botao = evento.target.closest("[data-add]");
-        if (botao) adicionarCarrinho(botao.dataset.add);
-    });
+if (pesquisa) {
+    pesquisa.addEventListener("input", mostrarProdutos);
 }
 
+// =========================================
+// REMOVER ITEM DO CARRINHO
+// =========================================
+
 if (itensCarrinho) {
+
     itensCarrinho.addEventListener("click", evento => {
+
         const botao = evento.target.closest("[data-remove]");
+
         if (!botao) return;
+
         carrinho.splice(Number(botao.dataset.remove), 1);
+
         atualizarCarrinho();
     });
 }
 
+// =========================================
+// ABRIR E FECHAR CARRINHO
+// =========================================
+
 if (botaoAbrirCarrinho && overlayCarrinho) {
-    botaoAbrirCarrinho.addEventListener("click", () => overlayCarrinho.classList.add("active"));
-}
 
-if (botaoFecharCarrinho && overlayCarrinho) {
-    botaoFecharCarrinho.addEventListener("click", () => overlayCarrinho.classList.remove("active"));
-}
-
-if (overlayCarrinho) {
-    overlayCarrinho.addEventListener("click", evento => {
-        if (evento.target === overlayCarrinho) overlayCarrinho.classList.remove("active");
+    botaoAbrirCarrinho.addEventListener("click", () => {
+        overlayCarrinho.classList.add("active");
     });
 }
 
+if (botaoFecharCarrinho && overlayCarrinho) {
+
+    botaoFecharCarrinho.addEventListener("click", () => {
+        overlayCarrinho.classList.remove("active");
+    });
+}
+
+if (overlayCarrinho) {
+
+    overlayCarrinho.addEventListener("click", evento => {
+
+        if (evento.target === overlayCarrinho) {
+            overlayCarrinho.classList.remove("active");
+        }
+    });
+}
+
+// =========================================
+// FINALIZAR PEDIDO PELO WHATSAPP
+// =========================================
+
 if (botaoFinalizarCompra) {
-    botaoFinalizarCompra.textContent = "Finalizar pedido pelo WhatsApp";
+
+    botaoFinalizarCompra.textContent =
+        "Finalizar pedido pelo WhatsApp";
+
     botaoFinalizarCompra.addEventListener("click", () => {
+
         if (carrinho.length === 0) {
             alert("Seu carrinho está vazio!");
             return;
         }
 
         const resumo = new Map();
+
         for (const produto of carrinho) {
+
             const chave = String(produto.id);
-            if (!resumo.has(chave)) resumo.set(chave, { ...produto, quantidade: 0 });
+
+            if (!resumo.has(chave)) {
+                resumo.set(chave, {
+                    ...produto,
+                    quantidade: 0
+                });
+            }
+
             resumo.get(chave).quantidade += 1;
         }
 
         const linhas = Array.from(resumo.values()).map(produto => {
-            const subtotal = Number(produto.preco) * produto.quantidade;
+
+            const subtotal =
+                Number(produto.preco) * produto.quantidade;
+
             return `• ${produto.quantidade}x ${produto.nome} — ${formatarPreco(subtotal)}`;
         });
-        const total = carrinho.reduce((soma, produto) => soma + Number(produto.preco || 0), 0);
+
+        const total = carrinho.reduce(
+            (soma, produto) =>
+                soma + Number(produto.preco || 0),
+            0
+        );
 
         const mensagem =
             "OLA! Seja bem-vinda a EXPLICITA MODA INTIMA!\n\n" +
@@ -302,23 +635,54 @@ if (botaoFinalizarCompra) {
             "\n\nPoderia confirmar a disponibilidade dos produtos e as opcoes de entrega?\n\n" +
             "Aguardamos seu contato!\nEXPLICITA MODA INTIMA";
 
-        const linkWhatsApp = `https://wa.me/${WHATSAPP_LOJA}?text=${encodeURIComponent(mensagem)}`;
+        const linkWhatsApp =
+            `https://wa.me/${WHATSAPP_LOJA}?text=${encodeURIComponent(mensagem)}`;
+
         window.open(linkWhatsApp, "_blank", "noopener");
-        if (overlayCarrinho) overlayCarrinho.classList.remove("active");
+
+        if (overlayCarrinho) {
+            overlayCarrinho.classList.remove("active");
+        }
     });
 }
 
+// =========================================
+// INICIAR LOJA
+// =========================================
+
 async function iniciarLoja() {
+
     try {
-        if (listaProdutos) listaProdutos.innerHTML = "<p>Carregando produtos...</p>";
-        await carregarProdutosBanco();
-        mostrarProdutos();
-        atualizarCarrinho();
-        console.log(`Loja conectada ao Supabase: ${produtos.length} produto(s) ativo(s).`);
-    } catch (erro) {
-        console.error("Erro ao carregar produtos do Supabase:", erro);
+
         if (listaProdutos) {
-            listaProdutos.innerHTML = `<p>Não foi possível carregar os produtos. ${escaparHTML(erro.message || "Verifique a conexão.")}</p>`;
+            listaProdutos.innerHTML = "<p>Carregando produtos...</p>";
+        }
+
+        await carregarProdutosBanco();
+
+        mostrarProdutos();
+
+        atualizarCarrinho();
+
+        console.log(
+            `Loja conectada ao Supabase: ${produtos.length} produto(s) ativo(s).`
+        );
+
+    } catch (erro) {
+
+        console.error(
+            "Erro ao carregar produtos do Supabase:",
+            erro
+        );
+
+        if (listaProdutos) {
+
+            listaProdutos.innerHTML = `
+                <p>
+                    Não foi possível carregar os produtos.
+                    ${escaparHTML(erro.message || "Verifique a conexão.")}
+                </p>
+            `;
         }
     }
 }
