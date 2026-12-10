@@ -2,6 +2,7 @@
 /* =========================================
    EXPLICITA MODA ÍNTIMA
    VITRINE + GALERIA + CARRINHO SUPABASE
+   Tamanhos por produto: coluna produtos.tamanhos (text[])
 ========================================= */
 
 const WHATSAPP_LOJA = "558199321665";
@@ -44,7 +45,31 @@ function formatarPreco(valor) {
     });
 }
 
-function carregarIdsCarrinho() {
+function categoriaExigeTamanho(categoria) {
+    const nome = String(categoria || "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .trim();
+
+    return [
+        "lingerie",
+        "calcinha",
+        "sutia",
+        "conjunto",
+        "plus size",
+        "cueca",
+        "camisola",
+        "baby-doll",
+        "babydoll"
+    ].some(termo => nome.includes(termo));
+}
+
+function produtoExigeTamanho(produto) {
+    return categoriaExigeTamanho(produto?.categoria);
+}
+
+function carregarItensCarrinho() {
     try {
         const dados = JSON.parse(
             localStorage.getItem("explicita-carrinho") || "[]"
@@ -53,13 +78,22 @@ function carregarIdsCarrinho() {
         if (!Array.isArray(dados)) return [];
 
         return dados
-            .map(item =>
-                typeof item === "object" && item !== null
-                    ? item.id
-                    : item
-            )
-            .filter(id => id !== null && id !== undefined)
-            .map(String);
+            .map(item => {
+                // Compatibilidade com o formato antigo, que salvava somente o ID.
+                if (item === null || item === undefined) return null;
+
+                if (typeof item !== "object") {
+                    return { id: String(item), tamanho: "" };
+                }
+
+                if (item.id === null || item.id === undefined) return null;
+
+                return {
+                    id: String(item.id),
+                    tamanho: String(item.tamanho || "")
+                };
+            })
+            .filter(Boolean);
 
     } catch (erro) {
         console.warn("Carrinho salvo inválido:", erro);
@@ -70,7 +104,10 @@ function carregarIdsCarrinho() {
 function salvarCarrinho() {
     localStorage.setItem(
         "explicita-carrinho",
-        JSON.stringify(carrinho.map(produto => String(produto.id)))
+        JSON.stringify(carrinho.map(produto => ({
+            id: String(produto.id),
+            tamanho: String(produto.tamanhoSelecionado || "")
+        })))
     );
 }
 
@@ -129,6 +166,7 @@ async function carregarProdutosBanco() {
                 preco_promocional,
                 imagem_url,
                 tamanho,
+                tamanhos,
                 cor,
                 estoque,
                 ativo,
@@ -217,6 +255,10 @@ async function carregarProdutosBanco() {
             categoria:
                 mapaCategorias.get(String(produto.categoria_id)) || "",
 
+            tamanhos: Array.isArray(produto.tamanhos)
+                ? produto.tamanhos.map(tamanho => String(tamanho).trim()).filter(Boolean)
+                : (produto.tamanho ? [String(produto.tamanho).trim()] : []),
+
             fotos: fotos.length
                 ? fotos
                 : [FALLBACK_IMAGEM],
@@ -231,13 +273,30 @@ async function carregarProdutosBanco() {
         };
     });
 
-    // Recupera carrinho salvo anteriormente.
-    const idsSalvos = carregarIdsCarrinho();
+    // Recupera carrinho salvo anteriormente, incluindo o tamanho escolhido.
+    const itensSalvos = carregarItensCarrinho();
 
-    carrinho = idsSalvos
-        .map(id =>
-            produtos.find(produto => String(produto.id) === id)
-        )
+    carrinho = itensSalvos
+        .map(registro => {
+            const produto = produtos.find(
+                item => String(item.id) === String(registro.id)
+            );
+
+            if (!produto) return null;
+
+            // Itens íntimos antigos sem tamanho precisam ser escolhidos novamente.
+            if (
+                produtoExigeTamanho(produto) &&
+                !produto.tamanhos.includes(registro.tamanho)
+            ) {
+                return null;
+            }
+
+            return {
+                ...produto,
+                tamanhoSelecionado: registro.tamanho
+            };
+        })
         .filter(Boolean);
 
     salvarCarrinho();
@@ -307,6 +366,33 @@ function mostrarProdutos() {
 
         const preco = formatarPreco(produto.preco);
 
+        const exigeTamanho = produtoExigeTamanho(produto);
+        const tamanhosDisponiveis = Array.isArray(produto.tamanhos)
+            ? produto.tamanhos
+            : [];
+
+        const seletorTamanho = exigeTamanho
+            ? (tamanhosDisponiveis.length
+                ? `
+                    <label class="product-size-label" for="tamanho-${escaparHTML(produto.id)}">
+                        Escolha o tamanho:
+                    </label>
+                    <select
+                        class="product-size-select"
+                        id="tamanho-${escaparHTML(produto.id)}"
+                        data-size-for="${escaparHTML(produto.id)}"
+                        required>
+                        <option value="">Selecione</option>
+                        ${tamanhosDisponiveis.map(tamanho => `
+                            <option value="${escaparHTML(tamanho)}">
+                                ${escaparHTML(tamanho)}
+                            </option>
+                        `).join("")}
+                    </select>
+                `
+                : `<p class="product-size-warning">Tamanhos ainda não cadastrados para esta peça.</p>`)
+            : "";
+
         const precoAntigo =
             produto.preco < produto.preco_original
                 ? `<p class="product-old-price">
@@ -372,11 +458,13 @@ function mostrarProdutos() {
                             : "Produto indisponível"}
                     </p>
 
+                    ${seletorTamanho}
+
                     <button
                         class="product-button"
                         type="button"
                         data-add="${escaparHTML(produto.id)}"
-                        ${indisponivel ? "disabled" : ""}>
+                        ${(indisponivel || (exigeTamanho && !tamanhosDisponiveis.length)) ? "disabled" : ""}>
 
                         ${indisponivel
                             ? "Indisponível"
@@ -427,7 +515,12 @@ if (listaProdutos) {
         const botaoAdicionar = evento.target.closest("[data-add]");
 
         if (botaoAdicionar) {
-            adicionarCarrinho(botaoAdicionar.dataset.add);
+            const card = botaoAdicionar.closest(".product-card");
+            const seletorTamanho = card?.querySelector("[data-size-for]");
+            adicionarCarrinho(
+                botaoAdicionar.dataset.add,
+                seletorTamanho ? seletorTamanho.value : ""
+            );
         }
     });
 }
@@ -477,6 +570,9 @@ function atualizarCarrinho() {
                             <p>
                                 ${formatarPreco(produto.preco)}
                             </p>
+                            ${produto.tamanhoSelecionado
+                                ? `<p class="cart-item-size">Tamanho: <strong>${escaparHTML(produto.tamanhoSelecionado)}</strong></p>`
+                                : ""}
                         </div>
 
                         <button
@@ -498,13 +594,32 @@ function atualizarCarrinho() {
 // ADICIONAR PRODUTO AO CARRINHO
 // =========================================
 
-function adicionarCarrinho(id) {
+function adicionarCarrinho(id, tamanhoSelecionado = "") {
 
     const produto = produtos.find(
         item => String(item.id) === String(id)
     );
 
     if (!produto) return;
+
+    const tamanho = String(tamanhoSelecionado || "").trim();
+
+    if (produtoExigeTamanho(produto)) {
+        if (!produto.tamanhos || produto.tamanhos.length === 0) {
+            alert("Esta peça ainda não possui tamanhos cadastrados. Entre em contato com a loja.");
+            return;
+        }
+
+        if (!tamanho) {
+            alert("Escolha o tamanho da peça antes de adicionar ao carrinho.");
+            return;
+        }
+
+        if (!produto.tamanhos.includes(tamanho)) {
+            alert("O tamanho selecionado não está disponível para esta peça.");
+            return;
+        }
+    }
 
     const quantidadeNoCarrinho = carrinho.filter(
         item => String(item.id) === String(id)
@@ -517,11 +632,14 @@ function adicionarCarrinho(id) {
         return;
     }
 
-    carrinho.push(produto);
+    carrinho.push({
+        ...produto,
+        tamanhoSelecionado: tamanho
+    });
 
     atualizarCarrinho();
 
-    alert(`${produto.nome} foi adicionado ao carrinho! 💗`);
+    alert(`${produto.nome}${tamanho ? ` (tamanho ${tamanho})` : ""} foi adicionado ao carrinho! 💗`);
 }
 
 // =========================================
@@ -598,12 +716,13 @@ if (botaoFinalizarCompra) {
 
         for (const produto of carrinho) {
 
-            const chave = String(produto.id);
+            const chave = `${String(produto.id)}::${String(produto.tamanhoSelecionado || "")}`;
 
             if (!resumo.has(chave)) {
                 resumo.set(chave, {
                     ...produto,
-                    quantidade: 0
+                    quantidade: 0,
+                    tamanhoSelecionado: produto.tamanhoSelecionado || ""
                 });
             }
 
@@ -615,7 +734,11 @@ if (botaoFinalizarCompra) {
             const subtotal =
                 Number(produto.preco) * produto.quantidade;
 
-            return `• ${produto.quantidade}x ${produto.nome} — ${formatarPreco(subtotal)}`;
+            const tamanhoTexto = produto.tamanhoSelecionado
+                ? ` (Tamanho: ${produto.tamanhoSelecionado})`
+                : "";
+
+            return `• ${produto.quantidade}x ${produto.nome}${tamanhoTexto} — ${formatarPreco(subtotal)}`;
         });
 
         const total = carrinho.reduce(
@@ -688,3 +811,6 @@ async function iniciarLoja() {
 }
 
 iniciarLoja();
+
+
+

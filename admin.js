@@ -1,3 +1,5 @@
+
+
 const formularioLogin = document.getElementById("form-login");
 const telaLogin = document.getElementById("tela-login");
 const painelAdmin = document.getElementById("painel-admin");
@@ -238,7 +240,7 @@ async function editarProduto(id) {
     try {
         const { data: produto, error } = await window.supabaseClient
             .from("produtos")
-            .select("id, nome, categoria_id, preco, imagem_url")
+            .select("id, nome, categoria_id, preco, imagem_url, tamanhos")
             .eq("id", id)
             .single();
 
@@ -258,6 +260,9 @@ async function editarProduto(id) {
 
         document.getElementById("cadastro-produto-categoria").value =
             produto.categoria_id;
+
+        atualizarCampoTamanhos();
+        preencherTamanhosSelecionados(produto.tamanhos || []);
 
         document.getElementById("cadastro-produto-preco").value =
             produto.preco;
@@ -799,6 +804,100 @@ const previewCadastroImagem = document.getElementById(
 let urlsPreviewCadastro = [];
 
 // =====================================
+// TAMANHOS PARA MODA ÍNTIMA
+// =====================================
+
+const categoriasComTamanho = [
+    "lingerie",
+    "calcinha",
+    "sutiã",
+    "conjunto",
+    "plus size",
+    "cueca",
+    "camisola",
+    "baby-doll",
+    "babydoll"
+];
+
+const opcoesTamanho = ["P", "M", "G", "GG"];
+const seletorCategoriaCadastro = document.getElementById(
+    "cadastro-produto-categoria"
+);
+
+const campoTamanhos = document.createElement("div");
+campoTamanhos.id = "campo-tamanhos-produto";
+campoTamanhos.style.cssText =
+    "display:none; margin:15px 0; padding:15px; border:1px solid #e7b5cb; border-radius:10px;";
+
+campoTamanhos.innerHTML = `
+    <strong style="display:block; margin-bottom:10px;">
+        Tamanhos disponíveis
+    </strong>
+    <p style="margin:0 0 10px; font-size:13px; color:#666;">
+        Selecione todos os tamanhos disponíveis para esta peça.
+    </p>
+    <div style="display:flex; flex-wrap:wrap; gap:12px;">
+        ${opcoesTamanho.map(tamanho => `
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                <input type="checkbox" name="produto-tamanhos" value="${tamanho}">
+                ${tamanho}
+            </label>
+        `).join("")}
+    </div>
+`;
+
+if (seletorCategoriaCadastro) {
+    seletorCategoriaCadastro.insertAdjacentElement("afterend", campoTamanhos);
+    seletorCategoriaCadastro.addEventListener("change", atualizarCampoTamanhos);
+}
+
+function categoriaAceitaTamanho() {
+    const categoriaSelecionada =
+        seletorCategoriaCadastro?.selectedOptions[0]?.textContent || "";
+
+    const nomeNormalizado = categoriaSelecionada
+        .normalize("NFD")
+        .replace(/[\\u0300-\\u036f]/g, "")
+        .toLowerCase()
+        .trim();
+
+    return categoriasComTamanho.some(categoria =>
+        nomeNormalizado.includes(
+            categoria.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "")
+        )
+    );
+}
+
+function atualizarCampoTamanhos() {
+    const exibir = categoriaAceitaTamanho();
+    campoTamanhos.style.display = exibir ? "block" : "none";
+
+    if (!exibir) {
+        campoTamanhos.querySelectorAll('input[name="produto-tamanhos"]')
+            .forEach(input => input.checked = false);
+    }
+}
+
+function obterTamanhosSelecionados() {
+    if (!categoriaAceitaTamanho()) return [];
+
+    return Array.from(
+        campoTamanhos.querySelectorAll('input[name="produto-tamanhos"]:checked')
+    ).map(input => input.value);
+}
+
+function preencherTamanhosSelecionados(tamanhos = []) {
+    const selecionados = Array.isArray(tamanhos) ? tamanhos : [];
+
+    campoTamanhos.querySelectorAll('input[name="produto-tamanhos"]')
+        .forEach(input => {
+            input.checked = selecionados.includes(input.value);
+        });
+
+    atualizarCampoTamanhos();
+}
+
+// =====================================
 // MOSTRAR GALERIA NO ADMIN
 // =====================================
 
@@ -1010,6 +1109,13 @@ formularioCadastroProduto?.addEventListener("submit", async function(event) {
         "cadastro-produto-preco"
     ).value);
 
+    const tamanhos = obterTamanhosSelecionados();
+
+    if (categoriaAceitaTamanho() && tamanhos.length === 0) {
+        alert("Selecione pelo menos um tamanho disponível para esta peça.");
+        return;
+    }
+
     const arquivos = Array.from(campoCadastroImagem.files || []);
 
     if (
@@ -1043,7 +1149,8 @@ formularioCadastroProduto?.addEventListener("submit", async function(event) {
             const dadosAtualizados = {
                 nome,
                 categoria_id: categoriaId,
-                preco
+                preco,
+                tamanhos
             };
 
             // Preservar foto principal antiga
@@ -1066,6 +1173,7 @@ formularioCadastroProduto?.addEventListener("submit", async function(event) {
                     nome,
                     categoria_id: categoriaId,
                     preco,
+                    tamanhos,
                     imagem_url: fotosEnviadas[0] || null,
                     estoque: 0,
                     ativo: true
@@ -1103,6 +1211,8 @@ formularioCadastroProduto?.addEventListener("submit", async function(event) {
         );
 
         formularioCadastroProduto.reset();
+        atualizarCampoTamanhos();
+        preencherTamanhosSelecionados([]);
 
         urlsPreviewCadastro.forEach(url => URL.revokeObjectURL(url));
         urlsPreviewCadastro = [];
