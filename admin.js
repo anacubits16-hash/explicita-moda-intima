@@ -238,6 +238,8 @@ async function excluirProduto(id, nome) {
 
 async function editarProduto(id) {
     try {
+        await carregarCategorias();
+
         const { data: produto, error } = await window.supabaseClient
             .from("produtos")
             .select("id, nome, categoria_id, preco, imagem_url, tamanhos")
@@ -855,16 +857,16 @@ function categoriaAceitaTamanho() {
     const categoriaSelecionada =
         seletorCategoriaCadastro?.selectedOptions[0]?.textContent || "";
 
-    const nomeNormalizado = categoriaSelecionada
+    const normalizar = texto => texto
         .normalize("NFD")
-        .replace(/[\\u0300-\\u036f]/g, "")
+        .replace(/[\u0300-\u036f]/g, "")
         .toLowerCase()
         .trim();
 
+    const nomeNormalizado = normalizar(categoriaSelecionada);
+
     return categoriasComTamanho.some(categoria =>
-        nomeNormalizado.includes(
-            categoria.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "")
-        )
+        nomeNormalizado.includes(normalizar(categoria))
     );
 }
 
