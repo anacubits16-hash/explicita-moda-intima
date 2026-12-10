@@ -912,8 +912,8 @@ function mostrarGaleriaCadastro() {
 
     const fotosAtuais = imagensAtuaisEdicao.map(imagem => `
         <div class="item-preview-foto">
-            <img src="${imagem.imagem_url}"
-                 alt="Foto do produto">
+<img src="${imagem.imagem_url}"
+     alt="">
 
             <small>Foto cadastrada</small>
 
