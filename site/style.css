@@ -1598,5 +1598,138 @@ input {
     cursor: not-allowed;
     opacity: 0.8;
 }
+/* TAMANHOS DOS PRODUTOS */
+.product-size-label {
+    display: block;
+    margin: 12px 0 6px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #444;
+}
 
+.product-size-select {
+    width: 100%;
+    padding: 11px 12px;
+    border: 1px solid #f3a6c8;
+    border-radius: 9px;
+    background: #fff;
+    color: #333;
+    font-family: 'Poppins', sans-serif;
+    font-size: 14px;
+    outline: none;
+    cursor: pointer;
+}
 
+.product-size-select:focus {
+    border-color: #ff1493;
+    box-shadow: 0 0 0 3px rgba(255, 20, 147, 0.12);
+}
+
+.product-size-warning {
+    color: #c03970;
+    font-size: 12px;
+    margin: 10px 0;
+}
+/* =================================
+   MINIATURAS DAS FOTOS DOS PRODUTOS
+================================= */
+
+.produto-galeria {
+    width: 100%;
+}
+
+.produto-galeria .imagem-principal-produto {
+    display: block;
+    width: 100%;
+    height: 300px;
+    object-fit: contain;
+}
+
+.galeria-miniaturas {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+    flex-wrap: wrap;
+}
+
+.galeria-miniaturas .miniatura-produto {
+    width: 58px;
+    height: 58px;
+    min-width: 58px;
+    padding: 3px;
+    border: 1px solid #f3b2cf;
+    border-radius: 7px;
+    background: #fff;
+    overflow: hidden;
+    cursor: pointer;
+}
+
+.galeria-miniaturas .miniatura-produto img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: 5px;
+}
+
+.galeria-miniaturas .miniatura-produto.ativa {
+    border: 2px solid #ff1493;
+}
+
+/* Ajuste para celulares */
+@media (max-width: 600px) {
+    .produto-galeria .imagem-principal-produto {
+        height: 260px;
+    }
+
+    .galeria-miniaturas .miniatura-produto {
+        width: 52px;
+        height: 52px;
+        min-width: 52px;
+    }
+}
+/* ESPAÇAMENTO DO SELETOR DE TAMANHO */
+.product-size-select {
+    margin-bottom: 16px;
+}
+
+.product-button {
+    margin-top: 8px;
+}
+/* VISUALIZADOR DE FOTO AMPLIADA */
+.visualizador-foto {
+    position: fixed;
+    inset: 0;
+    z-index: 99999;
+    background: rgba(0, 0, 0, 0.88);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    padding: 25px;
+    cursor: zoom-out;
+}
+
+.visualizador-foto img {
+    max-width: 95%;
+    max-height: 90vh;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+    border-radius: 10px;
+}
+
+.fechar-visualizador {
+    position: absolute;
+    top: 15px;
+    right: 22px;
+    background: #ff1493;
+    color: white;
+    border: none;
+    border-radius: 50%;
+    width: 42px;
+    height: 42px;
+    font-size: 28px;
+    cursor: pointer;
+}

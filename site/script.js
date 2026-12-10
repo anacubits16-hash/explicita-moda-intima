@@ -427,12 +427,14 @@ function mostrarProdutos() {
 
                 <div class="produto-galeria">
 
-                    <img
-                        class="imagem-principal-produto"
-                        src="${imagem}"
-                        alt="${nome}"
-                        loading="lazy"
-                        onerror="this.onerror=null;this.src='${FALLBACK_IMAGEM}'">
+<img
+    class="imagem-principal-produto"
+    src="${imagem}"
+    alt="${nome}"
+    loading="lazy"
+    onclick="ampliarFotoProduto(this.src)"
+    style="cursor: zoom-in;"
+    onerror="this.onerror=null;this.src='${FALLBACK_IMAGEM}'">
 
                     ${miniaturas}
 
@@ -768,7 +770,31 @@ if (botaoFinalizarCompra) {
         }
     });
 }
+// =========================================
+// AMPLIAR FOTO DO PRODUTO
+// =========================================
 
+function ampliarFotoProduto(url) {
+    const visualizador = document.createElement("div");
+
+    visualizador.className = "visualizador-foto";
+
+    visualizador.innerHTML = `
+        <button type="button" class="fechar-visualizador">&times;</button>
+        <img src="${escaparHTML(url)}" alt="Foto ampliada do produto">
+    `;
+
+    document.body.appendChild(visualizador);
+
+    visualizador.addEventListener("click", evento => {
+        if (
+            evento.target === visualizador ||
+            evento.target.closest(".fechar-visualizador")
+        ) {
+            visualizador.remove();
+        }
+    });
+}
 // =========================================
 // INICIAR LOJA
 // =========================================
