@@ -547,6 +547,10 @@ function mostrarProdutos() {
 
                     <h3>${nome}</h3>
 
+                    ${descricao
+    ? `<p class="product-description">${descricao}</p>`
+    : ""}
+
                     ${precoAntigo}
 
                     <p class="product-price">

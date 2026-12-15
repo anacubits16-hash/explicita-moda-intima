@@ -1733,3 +1733,11 @@ input {
     font-size: 28px;
     cursor: pointer;
 }
+.product-description {
+    font-size: 14px;
+    line-height: 1.6;
+    color: #666;
+    margin: 8px 0 12px;
+    white-space: pre-line;
+    overflow-wrap: break-word;
+}

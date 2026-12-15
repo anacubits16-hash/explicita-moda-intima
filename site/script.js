@@ -355,6 +355,7 @@ function mostrarProdutos() {
 
         const nome = escaparHTML(produto.nome);
         const categoria = escaparHTML(produto.categoria);
+        const descricao = escaparHTML(produto.descricao || "");
 
         const fotos = produto.fotos || [
             produto.imagem || FALLBACK_IMAGEM
@@ -442,13 +443,17 @@ function mostrarProdutos() {
 
                 <div class="product-info">
 
-                    <span class="product-category">
-                        ${categoria}
-                    </span>
+<span class="product-category">
+    ${categoria}
+</span>
 
-                    <h3>${nome}</h3>
+<h3>${nome}</h3>
 
-                    ${precoAntigo}
+${descricao
+    ? `<p class="product-description">${descricao}</p>`
+    : ""}
+
+${precoAntigo}
 
                     <p class="product-price">
                         ${preco}

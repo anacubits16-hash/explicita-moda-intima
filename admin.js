@@ -242,11 +242,18 @@ async function editarProduto(id) {
 
         const { data: produto, error } = await window.supabaseClient
             .from("produtos")
-            .select("id, nome, categoria_id, preco, imagem_url, tamanhos")
+            .select("id, nome, descricao, categoria_id, preco, imagem_url, tamanhos")
             .eq("id", id)
             .single();
 
         if (error) throw error;
+
+        // Preenche os campos do formulário
+        document.getElementById("cadastro-produto-nome").value =
+            produto.nome;
+
+        document.getElementById("cadastro-produto-descricao").value =
+            produto.descricao || "";
 
         const { data: imagens, error: erroImagens } =
             await window.supabaseClient
@@ -1111,6 +1118,10 @@ formularioCadastroProduto?.addEventListener("submit", async function(event) {
         "cadastro-produto-preco"
     ).value);
 
+    const descricao = document.getElementById(
+    "cadastro-produto-descricao"
+).value.trim();
+
     const tamanhos = obterTamanhosSelecionados();
 
     if (categoriaAceitaTamanho() && tamanhos.length === 0) {
@@ -1148,12 +1159,13 @@ formularioCadastroProduto?.addEventListener("submit", async function(event) {
 
         if (produtoEmEdicao) {
 
-            const dadosAtualizados = {
-                nome,
-                categoria_id: categoriaId,
-                preco,
-                tamanhos
-            };
+        const dadosAtualizados = {
+            nome,
+            descricao,
+            categoria_id: categoriaId,
+            preco,
+            tamanhos
+        };
 
             // Preservar foto principal antiga
             if (!imagemPrincipalEdicao && fotosEnviadas.length) {
@@ -1169,19 +1181,21 @@ formularioCadastroProduto?.addEventListener("submit", async function(event) {
 
         } else {
 
-            const { data, error } = await window.supabaseClient
-                .from("produtos")
-                .insert({
-                    nome,
-                    categoria_id: categoriaId,
-                    preco,
-                    tamanhos,
-                    imagem_url: fotosEnviadas[0] || null,
-                    estoque: 0,
-                    ativo: true
-                })
-                .select("id")
-                .single();
+const { data, error } = await window.supabaseClient
+    .from("produtos")
+.insert({
+    nome,
+    descricao,
+    categoria_id: categoriaId,
+    preco,
+    tamanhos,
+    imagem_url: fotosEnviadas[0] || null,
+    estoque: 0,
+    ativo: true
+})
+.select("id")
+.single();
+
 
             if (error) throw error;
 
