@@ -264,9 +264,6 @@ async function editarProduto(id) {
 
         if (erroImagens) throw erroImagens;
 
-        document.getElementById("cadastro-produto-nome").value =
-            produto.nome;
-
         document.getElementById("cadastro-produto-categoria").value =
             produto.categoria_id;
 
